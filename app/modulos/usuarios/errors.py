@@ -11,6 +11,7 @@ MSG_PERMISO_NO_ENCONTRADO = "Permiso no encontrado"
 MSG_DESACTIVARSE = "No puede desactivar su propio usuario"
 MSG_PERMISOS_NO_EXISTEN = "Uno o más permisos no existen"
 MSG_ELIMINARSE = "No puede eliminar su propio usuario"
+MSG_ADMIN_NO_SE_ELIMINA = "El usuario administrador no se puede eliminar"
 MSG_TIENE_FACTURAS = "No se puede eliminar: el usuario tiene facturas asociadas. Puede desactivarlo"
 MSG_SIN_PERMISO = "No tiene permiso para esta acción"
 MSG_CORREO_DUPLICADO = "Ya existe un usuario con ese correo"
@@ -57,6 +58,10 @@ def permisos_no_existen():
 
 def no_puede_eliminarse():
     return error_400(MSG_ELIMINARSE)
+
+
+def admin_no_se_elimina():
+    return error_400(MSG_ADMIN_NO_SE_ELIMINA)
 
 
 def tiene_facturas():
@@ -159,8 +164,9 @@ DOC_422_ASIGNAR = respuesta_error(
     id_como_texto=f"permisos_ids: {MSG_NUMERO}",
 )
 DOC_400_ELIMINAR = respuesta_error(
-    "Intento de eliminar el propio usuario",
+    "Intento de eliminar el propio usuario o un administrador",
     eliminarse=MSG_ELIMINARSE,
+    administrador=MSG_ADMIN_NO_SE_ELIMINA,
     con_facturas=MSG_TIENE_FACTURAS,
 )
 DOC_422_ESTADO = respuesta_error(

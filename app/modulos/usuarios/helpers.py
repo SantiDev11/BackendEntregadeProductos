@@ -71,9 +71,9 @@ def rol_para_nuevo_usuario(db: Session, alcance: Alcance, rol_id: int | None) ->
 
 
 def empresa_para_nuevo_usuario(db: Session, alcance: Alcance, rol: Rol, empresa_id_body) -> int | None:
-    """Empresa del usuario nuevo. Quien pertenece a una empresa crea en la suya (la del token). El admin debe indicarla
-    si el rol pertenece a una empresa (422); en los demás roles no aplica y se ignora."""
-    if alcance.solo_bodegueros or (alcance.es_admin and rol.nombre in ROLES_CON_EMPRESA):
+    """Empresa del usuario nuevo. Quien pertenece a una empresa crea en la suya (la del token). El admin (o un rol
+    personalizado sin empresa) debe indicarla si el rol pertenece a una empresa (422); en los demás roles no aplica."""
+    if alcance.solo_bodegueros or (alcance.es_global and rol.nombre in ROLES_CON_EMPRESA):
         return alcance.empresa_para_crear(db, empresa_id_body)
     return None
 

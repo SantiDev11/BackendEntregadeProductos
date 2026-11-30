@@ -70,7 +70,7 @@ def actualizar_usuario(datos: UsuarioUpdate, usuario_id: int, db: Session, usuar
         raise errors.no_puede_desactivarse()
     validate_estado_segun_empresa(editado, cambios)
     if cambios.get("estado") is False:
-        queries.soltar_bodegas(db, usuario_id)  # sus bodegas quedan sin bodeguero (no se desactivan)
+        queries.soltar_bodegas(db, usuario_id, usuario.id)  # sus bodegas quedan sin bodeguero (no se desactivan)
 
     if "correo" in cambios:
         cambios["correo"] = cambios["correo"].lower()  # el correo siempre se guarda en minúsculas
@@ -161,11 +161,14 @@ def eliminar_usuario(usuario_id: int, db: Session, usuario: Usuario):
     # El admin no puede borrarse a sí mismo
     if usuario_id == usuario.id:
         raise errors.no_puede_eliminarse()
+    # Ningún administrador se puede borrar (tampoco lo puede hacer otro admin). Se puede desactivar
+    if eliminado.rol.nombre == "admin":
+        raise errors.admin_no_se_elimina()
 
     # Si el usuario tiene facturas (como cliente o como emisor), no se borra (evita el error 500)
     if queries.tiene_facturas(db, usuario_id):
         raise errors.tiene_facturas()
 
-    queries.soltar_bodegas(db, usuario_id)  # sus bodegas quedan sin bodeguero (no se borran ni se desactivan)
+    queries.soltar_bodegas(db, usuario_id, usuario.id)  # sus bodegas quedan sin bodeguero (no se borran ni se desactivan)
     db.delete(eliminado)
     db.commit()

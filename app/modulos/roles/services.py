@@ -49,9 +49,9 @@ def actualizar_rol(datos: RolUpdate, rol_id: int, db: Session, usuario: Usuario)
         validate_puede_desactivar(rol, cambios["estado"], usuario)
         # Cascada reversible: desactivarlo desactiva a sus usuarios; reactivarlo devuelve solo a esos
         if cambios["estado"]:
-            queries.reactivar_usuarios(db, rol_id)
+            queries.reactivar_usuarios(db, rol_id, usuario.id)
         else:
-            queries.desactivar_usuarios(db, rol_id)
+            queries.desactivar_usuarios(db, rol_id, usuario.id)
 
     for campo, valor in cambios.items():
         setattr(rol, campo, valor)
@@ -68,7 +68,8 @@ def cambiar_estado_rol(datos: RolEstadoUpdate, rol_id: int, db: Session, usuario
 
 
 def asignar_permisos_rol(datos: RolPermisosUpdate, rol_id: int, db: Session, usuario: Usuario):
-    """Reemplaza todos los permisos del rol por los de la lista (vacía = sin permisos)."""
+    """Reemplaza todos los permisos del rol por los de la lista (vacía = sin permisos) y aplica lo agregado y lo
+    quitado a los usuarios que ya tienen ese rol."""
     rol = get_rol_or_404(db, rol_id)
 
     ids = set(datos.permisos_ids)  # ignora ids repetidos
@@ -77,6 +78,10 @@ def asignar_permisos_rol(datos: RolPermisosUpdate, rol_id: int, db: Session, usu
     # Si algún id no existe, no se cambia nada
     if len(permisos) != len(ids):
         raise errors.permisos_no_existen()
+
+    # Los usuarios que ya tienen el rol reciben solo la diferencia (sin perder los permisos extra que tengan aparte)
+    antes = {p.id for p in rol.permisos}
+    queries.propagar_permisos(db, rol_id, agregados=ids - antes, quitados=antes - ids, por=usuario.id)
 
     rol.permisos = permisos  # reemplaza la lista completa en rol_permiso
     rol.actualizado_por = usuario.id
@@ -89,6 +94,8 @@ def asignar_permisos_rol(datos: RolPermisosUpdate, rol_id: int, db: Session, usu
 def eliminar_rol(rol_id: int, db: Session, usuario: Usuario):
     """Elimina un rol si ningún usuario lo tiene. Responde 204 sin cuerpo."""
     rol = get_rol_or_404(db, rol_id)
+    if rol.nombre == "admin":
+        raise errors.admin_no_se_elimina()
 
     # Si algún usuario tiene este rol, no se borra (evita el error 500 de clave foránea)
     con_usuarios = queries.tiene_usuarios(db, rol_id)

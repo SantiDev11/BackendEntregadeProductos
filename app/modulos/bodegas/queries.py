@@ -63,6 +63,7 @@ def tiene_facturas(db: Session, bodega_id: int) -> bool:
     return db.query(Orden).filter(Orden.bodega_id == bodega_id).first() is not None
 
 
-def soltar_tipos(db: Session, bodega_id: int) -> None:
+def soltar_tipos(db: Session, bodega_id: int, por: int) -> None:
     """Sus tipos pasan a generales (sin bodega) de la misma empresa, a la espera de otra bodega. No hace commit."""
-    db.query(Tipo).filter(Tipo.bodega_id == bodega_id).update({Tipo.bodega_id: None}, synchronize_session=False)
+    db.query(Tipo).filter(Tipo.bodega_id == bodega_id).update({Tipo.bodega_id: None, Tipo.actualizado_por: por},
+                                                              synchronize_session=False)

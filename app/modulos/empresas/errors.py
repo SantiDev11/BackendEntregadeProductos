@@ -4,7 +4,7 @@ from pydantic import ValidationError
 
 from app.core.docs import respuesta_error
 from app.core.errors import error_400, error_403, error_404, error_422
-from app.modulos.empresas.schemas import (MSG_ESTADO, MSG_MOTIVO_CORTO, MSG_MOTIVO_FALTA, MSG_NIT, MSG_SOLO_NUMEROS,
+from app.modulos.empresas.schemas import (MSG_ESTADO, MSG_MOTIVO_CORTO, MSG_MOTIVO_FALTA, MSG_NIT, MSG_NO_EDITABLE, MSG_SOLO_NUMEROS,
                                           MSG_TELEFONO_LARGO)
 
 # ===== MENSAJES =====
@@ -12,6 +12,8 @@ from app.modulos.empresas.schemas import (MSG_ESTADO, MSG_MOTIVO_CORTO, MSG_MOTI
 MSG_NO_ENCONTRADA = "Empresa no encontrada"
 MSG_FILTRO_ESTADO = "debe ser pendiente, activa, rechazada o suspendida"
 MSG_NIT_DUPLICADO = "Ya existe una empresa con ese NIT"
+MSG_CORREO_DUPLICADO = "Ya existe una empresa con ese correo"
+MSG_CORREO_DE_USUARIO = "Ya existe un usuario con ese correo"
 MSG_PENDIENTE = "Su empresa está pendiente de aprobación"
 MSG_RECHAZADA = "Su empresa fue rechazada"
 MSG_SUSPENDIDA = "Su empresa está suspendida"
@@ -38,6 +40,14 @@ def filtro_estado_invalido():
 
 def nit_duplicado():
     return error_400(MSG_NIT_DUPLICADO)
+
+
+def correo_duplicado():
+    return error_400(MSG_CORREO_DUPLICADO)
+
+
+def correo_de_usuario():
+    return error_400(MSG_CORREO_DE_USUARIO)
 
 
 def cambio_al_eliminar():
@@ -80,11 +90,14 @@ def empresa_no_activa(estado: str, motivo: str | None):
 # ===== EJEMPLOS DE ERROR PARA /docs =====
 
 DOC_403 = respuesta_error("No es admin", sin_permiso="No tiene permiso para esta acción")
+DOC_403_PROPIA = respuesta_error("No es admin ni empresa", sin_permiso="No tiene permiso para esta acción")
+DOC_404_PROPIA = respuesta_error("No existe, o el rol empresa pide una que no es la suya", no_existe=MSG_NO_ENCONTRADA)
 DOC_404 = respuesta_error("No existe una empresa con ese id", no_existe=MSG_NO_ENCONTRADA)
 DOC_400_ESTADO = respuesta_error("El cambio de estado no está permitido", cambio="No se puede pasar de activa a rechazada")
 DOC_400_CREAR = respuesta_error("El correo o el NIT ya están registrados", correo="Ya existe un usuario con ese correo",
                                 nit=MSG_NIT_DUPLICADO)
-DOC_400_ACTUALIZAR = respuesta_error("Otra empresa ya tiene ese NIT", nit=MSG_NIT_DUPLICADO)
+DOC_400_ACTUALIZAR = respuesta_error("El correo ya lo tiene otra empresa o un usuario de otra empresa",
+                                     correo_empresa=MSG_CORREO_DUPLICADO, correo_usuario=MSG_CORREO_DE_USUARIO)
 DOC_400_ELIMINAR = respuesta_error(
     "La empresa tiene facturas, o uno de sus usuarios está a cargo de una bodega de otra empresa",
     con_facturas="No se puede eliminar: la empresa tiene facturas. Puede suspenderla",
@@ -103,7 +116,9 @@ _EJEMPLOS_422 = {
 DOC_422_CREAR = respuesta_error("El cuerpo no cumple las validaciones", faltante="nit: es obligatorio",
                                 contrasena_corta="contrasena: es demasiado corto", **_EJEMPLOS_422)
 DOC_422_ACTUALIZAR = respuesta_error("El id o el cuerpo no cumplen las validaciones",
-                                     id_invalido="empresa_id: tiene un formato inválido", **_EJEMPLOS_422)
+                                     id_invalido="empresa_id: tiene un formato inválido", faltante="telefono: es obligatorio",
+                                     nit_no_editable=f"nit: {MSG_NO_EDITABLE}", estado_no_editable=f"estado: {MSG_NO_EDITABLE}",
+                                     **{k: v for k, v in _EJEMPLOS_422.items() if k != "nit_invalido"})
 DOC_422_LISTAR = respuesta_error(
     "Algún parámetro de la consulta no es válido",
     estado_invalido=f"estado: {MSG_FILTRO_ESTADO}",

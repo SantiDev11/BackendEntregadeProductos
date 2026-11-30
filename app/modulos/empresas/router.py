@@ -1,4 +1,5 @@
-# Endpoints de Empresas: solo el rol admin (cualquier otro recibe 403, aunque tenga permisos asignados).
+# Endpoints de Empresas: solo el rol admin (cualquier otro recibe 403, aunque tenga permisos asignados). La excepción es
+# ver y editar una empresa por id: el rol empresa también puede, pero solo la suya (otra responde 404).
 # Aquí solo están las rutas y su documentación. La lógica está en services.py, las validaciones
 # en helpers.py, las consultas en queries.py y los errores (mensajes y ejemplos /docs) en errors.py.
 from fastapi import APIRouter, Depends, Path, Query, Response, status
@@ -8,17 +9,19 @@ from app.config.database import get_db
 from app.core.deps import require_roles
 from app.core.docs import ERROR_401
 from app.modulos.empresas import services
-from app.modulos.empresas.errors import (DOC_400_ACTUALIZAR, DOC_400_CREAR, DOC_400_ELIMINAR, DOC_400_ESTADO, DOC_403, DOC_404,
+from app.modulos.empresas.errors import (DOC_400_ACTUALIZAR, DOC_400_CREAR, DOC_400_ELIMINAR, DOC_400_ESTADO, DOC_403, DOC_403_PROPIA,
+                                         DOC_404, DOC_404_PROPIA,
                                          DOC_422_ACTUALIZAR, DOC_422_CREAR, DOC_422_ESTADO, DOC_422_ID, DOC_422_LISTAR)
 from app.modulos.empresas.schemas import EmpresaCreate, EmpresaEstadoUpdate, EmpresaOut, EmpresaPaginado, EmpresaUpdate
 from app.modulos.usuarios.models import Usuario
 
 solo_admin = require_roles("admin")
+admin_o_empresa = require_roles("admin", "empresa")  # el rol empresa, solo sobre la suya (lo revisa el servicio)
 
 router = APIRouter(
     prefix="/empresas",
     tags=["Empresas"],
-    dependencies=[Depends(solo_admin)],
+    dependencies=[Depends(admin_o_empresa)],  # cada endpoint exige además solo_admin, salvo ver y editar por id
 )
 
 
@@ -26,6 +29,7 @@ router = APIRouter(
 
 @router.get(
     "",
+    dependencies=[Depends(solo_admin)],
     response_model=EmpresaPaginado,
     summary="Listar empresas",
     description="""
@@ -60,21 +64,23 @@ def listar_empresas(
     response_model=EmpresaOut,
     summary="Obtener una empresa",
     description="""
-Devuelve una empresa por su id, con sus totales de bodegueros, bodegas y facturas.
+Devuelve una empresa por su id, con sus totales de bodegueros, bodegas y facturas (los mismos campos del listado).
 
-**Quién puede usarlo:** solo el rol `admin`. Requiere `Authorization: Bearer <token>`.
+**Quién puede usarlo:** el rol `admin`, cualquier empresa; el rol `empresa`, **solo la suya** (la de su token).
+Los demás roles reciben 403. Requiere `Authorization: Bearer <token>`.
 
-**Devuelve:** la empresa, o 404 si no existe.
+**Devuelve:** la empresa. 404 si no existe o si el rol `empresa` pide una que no es la suya (no se revela que existe).
 """,
     response_description="La empresa encontrada",
-    responses={401: ERROR_401, 403: DOC_403, 404: DOC_404, 422: DOC_422_ID},
+    responses={401: ERROR_401, 403: DOC_403_PROPIA, 404: DOC_404_PROPIA, 422: DOC_422_ID},
 )
 def obtener_empresa(
     empresa_id: int = Path(description="Id de la empresa.", examples=[1]),
     db: Session = Depends(get_db),
+    usuario: Usuario = Depends(admin_o_empresa),
 ):
-    """Devuelve una empresa por su id."""
-    return services.obtener(db, empresa_id)
+    """Devuelve una empresa por su id (el rol empresa, solo la suya)."""
+    return services.obtener(db, empresa_id, usuario)
 
 
 # ===== CREAR (POST) =====
@@ -119,30 +125,35 @@ def crear_empresa(
     response_model=EmpresaOut,
     summary="Editar una empresa",
     description="""
-Actualiza los datos de una empresa, en cualquier estado. **Solo cambia los campos que se envían.**
+Edita los datos de una empresa.
 
-**Quién puede usarlo:** solo el rol `admin`. Requiere `Authorization: Bearer <token>`.
+**Quién puede usarlo:** el rol `admin`, cualquier empresa; el rol `empresa`, **solo la suya** (vista "Mi empresa").
+Los demás roles reciben 403. No hace falta ningún permiso. Requiere `Authorization: Bearer <token>`.
 
-**Cuerpo (todos opcionales):** `razon_social`, `nit`, `telefono`, `direccion`, `representante` y `correo`.
+**Cuerpo (los 5 obligatorios):** `razon_social` (1 a 100), `representante` (1 a 100), `correo` (formato válido, hasta 100),
+`telefono` (solo números, 7 a 15) y `direccion` (1 a 200). Un campo que falta o llega vacío da 422 con el error de ese campo.
 
 **Reglas:**
-- Un campo que no se envía, o que llega en `null`, no se cambia. Ninguno se puede borrar: `""` da 422.
-- El `nit` no puede tenerlo **otra** empresa (400).
+- `nit`, `estado` y `motivo_rechazo` los controla el servidor: si llegan en el cuerpo (aunque sea en `null`), **422**
+  `nit: no se puede cambiar desde este formulario`. El estado se cambia con `PATCH /empresas/{id}/estado`.
+- El `correo` no puede tenerlo otra empresa (400 `Ya existe una empresa con ese correo`) ni un usuario de otra empresa
+  (400 `Ya existe un usuario con ese correo`).
 - El `correo` es el de contacto: **no** cambia el correo con el que entra su usuario. Tampoco cambia su nombre.
-- El estado se cambia con `PATCH /empresas/{id}/estado`: si llega en el cuerpo, se ignora.
+- El rol `empresa` con otra empresa recibe 404. Si su empresa no está activa, su token ya da 403 antes de llegar aquí.
 
-**Devuelve:** la empresa actualizada.
+**Devuelve:** 200 con la empresa completa (los mismos campos del listado y de `GET /empresas/{id}`).
 """,
     response_description="La empresa con los cambios aplicados",
-    responses={400: DOC_400_ACTUALIZAR, 401: ERROR_401, 403: DOC_403, 404: DOC_404, 422: DOC_422_ACTUALIZAR},
+    responses={400: DOC_400_ACTUALIZAR, 401: ERROR_401, 403: DOC_403_PROPIA, 404: DOC_404_PROPIA, 422: DOC_422_ACTUALIZAR},
 )
 def actualizar_empresa(
     datos: EmpresaUpdate,
     empresa_id: int = Path(description="Id de la empresa a editar.", examples=[1]),
     db: Session = Depends(get_db),
+    usuario: Usuario = Depends(admin_o_empresa),
 ):
-    """Actualiza solo los campos enviados."""
-    return services.actualizar(db, empresa_id, datos)
+    """Edita razón social, representante, correo, teléfono y dirección (el rol empresa, solo en la suya)."""
+    return services.actualizar(db, empresa_id, datos, usuario)
 
 
 # ===== CAMBIAR ESTADO (PATCH) =====
@@ -180,9 +191,10 @@ def cambiar_estado_empresa(
     datos: EmpresaEstadoUpdate,
     empresa_id: int = Path(description="Id de la empresa.", examples=[1]),
     db: Session = Depends(get_db),
+    admin: Usuario = Depends(solo_admin),
 ):
     """Aprueba, rechaza, suspende o reactiva una empresa."""
-    return services.cambiar_estado(db, empresa_id, datos)
+    return services.cambiar_estado(db, empresa_id, datos, admin)
 
 
 # ===== ELIMINAR (DELETE) =====
@@ -213,6 +225,7 @@ otros roles), **sus bodegas** y **sus tipos**. No se puede deshacer.
 def eliminar_empresa(
     empresa_id: int = Path(description="Id de la empresa a eliminar.", examples=[1]),
     db: Session = Depends(get_db),
+    admin: Usuario = Depends(solo_admin),
 ):
     """Elimina una empresa sin facturas, con sus usuarios, bodegas y tipos. Responde 204 sin cuerpo."""
     services.eliminar(db, empresa_id)

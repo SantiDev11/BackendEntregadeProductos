@@ -240,9 +240,15 @@ def cambiar_estado_rol(
     description="""
 **Reemplaza** todos los permisos **plantilla** de un rol por la lista enviada.
 
-> **Importante:** los permisos del rol son solo una **plantilla**. Se copian a cada usuario **nuevo** que se crea con ese rol.
-> Cambiarlos aquí **no** modifica los permisos de usuarios que ya existen.
-> Para dar o quitar accesos a un usuario se usa `PUT /usuarios/{id}/permisos`.
+> **Importante:** los permisos del rol son una **plantilla**. Se copian completos a cada usuario **nuevo** que se crea con ese rol,
+> y los **cambios** se aplican también a los usuarios que **ya** tienen el rol (activos o inactivos):
+> - un permiso **agregado** al rol se les agrega (si ya lo tenían, no pasa nada);
+> - un permiso **quitado** del rol se les quita.
+>
+> Los permisos que no cambiaron no se tocan, así que cada usuario **conserva** los permisos extra que se le dieron aparte
+> (y sigue sin los que se le quitaron aparte, mientras el rol no los vuelva a agregar).
+> `GET /me` y los permisos de cada endpoint leen la base en cada petición: el cambio aplica de inmediato, sin volver a iniciar sesión.
+> Para dar o quitar accesos a un solo usuario se usa `PUT /usuarios/{id}/permisos`.
 
 **Permiso requerido:** `roles_edit`. El rol `admin` siempre tiene acceso. Requiere `Authorization: Bearer <token>`.
 
@@ -276,7 +282,7 @@ def asignar_permisos_rol(
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(puede_editar),
 ):
-    """Reemplaza todos los permisos del rol por los de la lista (vacía = sin permisos)."""
+    """Reemplaza los permisos del rol y aplica lo agregado y lo quitado a los usuarios que ya lo tienen."""
     return services.asignar_permisos_rol(datos, rol_id, db, usuario)
 
 
@@ -295,6 +301,7 @@ Elimina un rol de forma **definitiva** (no es un borrado lógico), junto con sus
 - `rol_id` (en la ruta): id del rol a eliminar.
 
 **Reglas:**
+- El rol **admin** nunca se puede eliminar: responde 400 `El rol admin no se puede eliminar`.
 - Si hay **usuarios con este rol**, no se elimina y responde 400: nunca se borran usuarios ni quedan sin rol.
   Se puede desactivar, o asignar otro rol a sus usuarios y después eliminarlo.
 - Al eliminarlo se quitan sus filas de `rol_permiso`. Los permisos en sí **no** se borran.

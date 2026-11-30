@@ -100,6 +100,7 @@ def prohibir_roles(*roles_prohibidos: str):
 
 
 # Lo que el rol empresa nunca puede hacer: gestionar permisos y roles, aceptar o rechazar facturas y todo /empresas
+# (salvo ver y editar la suya con GET y PUT /empresas/{id}, que revisa el propio módulo)
 no_empresa = prohibir_roles("empresa")
 
 

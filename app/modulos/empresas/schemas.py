@@ -1,10 +1,11 @@
 # Esquemas de Empresa (entrada, salida y listado paginado)
 import re
 from datetime import datetime
-from typing import Annotated, List, Optional
+from typing import Annotated, Any, List, Optional
 
 from pydantic import (AfterValidator, BaseModel, BeforeValidator, ConfigDict, EmailStr, Field, StringConstraints, ValidationInfo,
                       WithJsonSchema, field_validator)
+from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
 from app.modulos.usuarios.schemas import Contrasena
@@ -20,6 +21,7 @@ MSG_SOLO_NUMEROS = "solo puede tener números"
 MSG_TELEFONO_LARGO = "debe tener entre 7 y 15 dígitos"
 MSG_NIT = "debe tener el formato 900123456-1"
 MSG_NUMERO = "debe ser un número"
+MSG_NO_EDITABLE = "no se puede cambiar desde este formulario"
 
 
 def _exigir_numero(valor):
@@ -108,24 +110,30 @@ class EmpresaCreate(BaseModel):
     contrasena: Contrasena = Field(description="**Obligatorio.** De 8 a 72 caracteres.", examples=["Empresa123*"])
 
 
-NO_VACIO = "Si no se envía o llega en `null`, no se cambia. **No puede quedar vacío.**"
-
-
 class EmpresaUpdate(BaseModel):
-    """Datos para editar una empresa: se envían solo los que cambian, pero ninguno puede quedar vacío.
-    El estado no se edita aquí (PATCH /empresas/{id}/estado)."""
-    model_config = ConfigDict(json_schema_extra={"examples": [{"telefono": "3109876543", "direccion": "Carrera 7 # 10-20"}]})
+    """Datos para editar una empresa (el admin cualquiera; el rol empresa solo la suya). Los 5 campos son obligatorios.
+    El NIT y el estado los controla el servidor: si llegan `nit`, `estado` o `motivo_rechazo`, responde 422."""
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "razon_social": "Distribuidora Andina S.A.S.", "representante": "Ana Torres", "correo": "contacto@andina.com",
+        "telefono": "3109876543", "direccion": "Carrera 7 # 10-20"}]})
 
-    razon_social: Optional[Texto100] = Field(default=None, description="De 1 a 100 caracteres. " + NO_VACIO, examples=["Andina S.A.S."])
-    nit: Optional[Nit] = Field(default=None, description="Con dígito de verificación; no puede tenerlo **otra** empresa. " + NO_VACIO,
-                               examples=["900123456-1"])
-    telefono: Optional[TelefonoObligatorio] = Field(default=None, description="Solo números, de 7 a 15 dígitos. " + NO_VACIO,
-                                                    examples=["3109876543"])
-    direccion: Optional[Texto200] = Field(default=None, description="De 1 a 200 caracteres. " + NO_VACIO, examples=["Carrera 7 # 10-20"])
-    representante: Optional[Texto100] = Field(default=None, description="Representante legal. " + NO_VACIO, examples=["Ana Torres"])
-    correo: Optional[Correo] = Field(
-        default=None, description="Correo de contacto. **No** cambia el correo con el que entra su usuario. " + NO_VACIO,
-        examples=["contacto@andina.com"])
+    razon_social: Texto100 = Field(description="**Obligatorio.** De 1 a 100 caracteres.", examples=["Distribuidora Andina S.A.S."])
+    representante: Texto100 = Field(description="**Obligatorio.** Representante legal, de 1 a 100 caracteres.", examples=["Ana Torres"])
+    correo: Correo = Field(description="**Obligatorio.** Correo de contacto, hasta 100 caracteres. No puede tenerlo otra empresa "
+                                       "ni un usuario de otra empresa. **No** cambia el correo con el que entra su usuario.",
+                           examples=["contacto@andina.com"])
+    telefono: TelefonoObligatorio = Field(description="**Obligatorio.** Solo números, de 7 a 15 dígitos.", examples=["3109876543"])
+    direccion: Texto200 = Field(description="**Obligatorio.** De 1 a 200 caracteres.", examples=["Carrera 7 # 10-20"])
+
+    # No se editan aquí: si llegan (aunque sea en null), 422
+    nit: SkipJsonSchema[Optional[Any]] = Field(default=None, exclude=True)
+    estado: SkipJsonSchema[Optional[Any]] = Field(default=None, exclude=True)
+    motivo_rechazo: SkipJsonSchema[Optional[Any]] = Field(default=None, exclude=True)
+
+    @field_validator("nit", "estado", "motivo_rechazo", mode="before")
+    @classmethod
+    def _no_editable(cls, valor):
+        raise PydanticCustomError("no_editable", MSG_NO_EDITABLE)
 
 
 class EmpresaEstadoUpdate(BaseModel):

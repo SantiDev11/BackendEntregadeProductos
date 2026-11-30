@@ -1,46 +1,51 @@
 # Lógica del endpoint de Estadísticas. El router solo recibe la petición y llama a resumen().
-# Un panel por rol, todos con la misma forma. Los cálculos se hacen en MySQL (ver queries.py).
+# Un dashboard por perfil (admin, empresa, bodeguero y cliente). Los cálculos se hacen en MySQL (ver queries.py).
 from datetime import date
 
 from sqlalchemy.orm import Session
 
 from app.core.alcance import Alcance, alcance_de
 from app.modulos.estadisticas import queries
-from app.modulos.estadisticas.helpers import (Filtros, alertas, efectividad, filtros_validos, kpi, perfil_de, periodo_pedido,
-                                              porcentaje, puntos_por_estado, puntos_por_fecha, serie, serie_temporal, tarjeta)
-from app.modulos.estadisticas.schemas import DesgloseOut, FiltrosDisponiblesOut, KpiOut, OpcionOut, PeriodoOut, ResumenOut
-from app.modulos.facturas.helpers import es_cliente
+from app.modulos.estadisticas.helpers import (Filtros, alertas, efectividad, filtros_validos, kpi, numero, pct, perfil_de,
+                                              periodo_pedido, porcentaje, serie_temporal)
+from app.modulos.estadisticas.schemas import (AccionRequeridaOut, BodegueroRankingOut, ColaOperativaOut, DesgloseOut,
+                                              EmpresaRankingOut, FiltrosDisponiblesOut, GobernanzaOut, IncidenciaOut, KpiOut,
+                                              MetaTurnoOut, MotivoRechazoOut, MovimientoOut, OpcionOut, PeriodoOut, ProveedorOut,
+                                              ResumenOut, ResumenPersonalOut, SaludCicloOut, SucursalOut, TipoParticipacionOut)
 from app.modulos.usuarios.models import Usuario
 
 ALERTA_RECHAZO = 10  # % de rechazo a partir del cual (sin incluirlo) se alerta a la empresa
+TOP_BODEGUEROS = 10
+TOP_TIPOS = 5  # en por_tipo, el resto se suma en "Otros"
+OTROS = "Otros"
 
 
-def resumen(db: Session, usuario: Usuario, fecha_inicio: date | None, fecha_fin: date | None, desde: date | None,
-            hasta: date | None, pedidos: Filtros) -> ResumenOut:
+def resumen(db: Session, usuario: Usuario, fecha_inicio: date | None, fecha_fin: date | None, pedidos: Filtros) -> ResumenOut:
     """Panel según el rol, con la misma regla de dueño de GET /facturas (así los números cuadran con su listado):
-    admin todas (o las de una empresa), empresa las suyas, cliente las suyas, los demás (bodeguero) solo las que crearon."""
-    inicio, fin = periodo_pedido(fecha_inicio, fecha_fin, desde, hasta)
-    alcance = alcance_de(usuario, pedidos.empresa_id)  # empresa_id solo cuenta aquí si es admin
+    admin todas (o las de una empresa), empresa las suyas, cliente las suyas, bodeguero solo las que creó y los roles
+    personalizados todas las de su alcance."""
+    inicio, fin = periodo_pedido(fecha_inicio, fecha_fin)
+    alcance = alcance_de(usuario, pedidos.empresa_id)  # empresa_id solo cuenta aquí si ve todas las empresas
     perfil = perfil_de(alcance)
     filtros = filtros_validos(db, alcance, perfil, pedidos)
     condiciones = queries.condiciones_panel(alcance, perfil, filtros, inicio, fin)
-    kpis, desglose, opciones = PANELES[perfil](db, alcance, condiciones, filtros)
+    kpis, desglose, opciones, dashboard = PANELES[perfil](db, alcance, condiciones, filtros)
 
     return ResumenOut(
-        generado_para=usuario.rol.nombre,
-        periodo=PeriodoOut(fecha_inicio=inicio, fecha_fin=fin, desde=inicio, hasta=fin),
+        generado_para=perfil,
+        periodo=PeriodoOut(fecha_inicio=inicio, fecha_fin=fin),
         filtros_disponibles=opciones,
         kpis=kpis,
         desglose_principal=desglose,
         serie_temporal=serie_temporal(queries.por_dia(db, condiciones), inicio, fin),
         alertas_detalle=alertas(queries.ultimas_rechazadas(db, condiciones)) if perfil in ("empresa", "bodeguero") else [],
-        **formato_anterior(db, alcance, inicio, fin),
+        **dashboard,
     )
 
 
-# ===== UN PANEL POR ROL: (kpis, desglose_principal, filtros_disponibles) =====
+# ===== UN PANEL POR PERFIL: (kpis, desglose_principal, filtros_disponibles, bloques de su dashboard) =====
 
-Panel = tuple[list[KpiOut], DesgloseOut, FiltrosDisponiblesOut]
+Panel = tuple[list[KpiOut], DesgloseOut, FiltrosDisponiblesOut, dict]
 
 
 def _opciones(filas) -> list[OpcionOut]:
@@ -55,26 +60,61 @@ def _conteo(db: Session, condiciones: list) -> tuple[dict[str, int], int, int, i
 
 
 def _panel_admin(db: Session, alcance: Alcance, condiciones: list, f: Filtros) -> Panel:
-    _, total, completadas, _ = _conteo(db, condiciones)
-    empresas = queries.empresas_por_estado(db)  # las tarjetas de la plataforma no dependen de los filtros
-    pendientes = empresas.get("pendiente", 0)
+    estados, total, completadas, rechazadas = _conteo(db, condiciones)
+    en_transito = sum(estados.get(e, 0) for e in queries.PENDIENTES)
+    empresas = queries.empresas_por_estado(db)  # los totales de la plataforma no dependen de los filtros
+    activas, pendientes, clientes = empresas.get("activa", 0), empresas.get("pendiente", 0), queries.clientes_registrados(db)
+    ranking = queries.por_empresa(db, alcance, condiciones, f.estado)
+
     kpis = [
-        kpi("empresas_activas", "Empresas activas", empresas.get("activa", 0)),
+        kpi("empresas_activas", "Empresas activas", activas),
         kpi("empresas_pendientes", "Solicitudes pendientes", pendientes, alerta=pendientes > 0),
-        kpi("clientes_globales", "Clientes registrados", queries.clientes_registrados(db)),
+        kpi("clientes_globales", "Clientes registrados", clientes),
         kpi("tasa_entrega_global", "Tasa de entrega", porcentaje(completadas, total), formato="porcentaje"),
     ]
     desglose = DesgloseOut(
         titulo="Top Empresas por Volumen", columnas=["Empresa", "Bodegas", "Facturas", "Rechazadas", "Efectividad"],
         filas=[{"nombre": nombre, "bodegas": bodegas, "facturas": n, "rechazadas": int(r), "efectividad": efectividad(int(c), n)}
-               for nombre, bodegas, n, c, r in queries.por_empresa(db, alcance, condiciones, f.estado)])
-    return kpis, desglose, FiltrosDisponiblesOut(empresas=_opciones(queries.opciones_empresas(db)))
+               for _, nombre, bodegas, n, c, r in ranking])
+    dashboard = {
+        "gobernanza": GobernanzaOut(empresas_activas=activas, empresas_pendientes=pendientes, clientes_globales=clientes,
+                                    volumen_facturas=total),
+        "salud_ciclo": SaludCicloOut(completadas_pct=pct(completadas, total), en_transito_pct=pct(en_transito, total),
+                                     rechazadas_pct=pct(rechazadas, total)),
+        "ranking_empresas": [EmpresaRankingOut(id=i, razon_social=nombre, bodegas=bodegas, facturas=n, efectividad=pct(int(c), n))
+                             for i, nombre, bodegas, n, c, _ in ranking],
+    }
+    return kpis, desglose, FiltrosDisponiblesOut(empresas=_opciones(queries.opciones_empresas(db))), dashboard
+
+
+def _ranking_bodegueros(db: Session, alcance: Alcance, condiciones: list, f: Filtros) -> list[BodegueroRankingOut]:
+    """Los bodegueros de la empresa, del que más completó al que menos (a igual cantidad, el más efectivo)."""
+    filas = queries.por_bodeguero(db, alcance, condiciones, f.bodeguero_id)
+    a_cargo = queries.bodegas_a_cargo(db, [i for i, *_ in filas])
+    ranking = [BodegueroRankingOut(id=i, nombre=nombre, bodega=", ".join(a_cargo[i]) if i in a_cargo else None,
+                                   completadas=int(c), efectividad=pct(int(c), int(n)))
+               for i, nombre, n, c in filas]
+    ranking.sort(key=lambda b: (-b.completadas, -b.efectividad, b.nombre, b.id))
+    return ranking[:TOP_BODEGUEROS]
+
+
+def _por_tipo(db: Session, condiciones: list) -> list[TipoParticipacionOut]:
+    """Unidades vendidas por tipo: los primeros TOP_TIPOS y el resto sumado en "Otros"."""
+    filas = queries.unidades_por_tipo(db, condiciones)
+    total = sum(c for _, c in filas)
+    principales, resto = filas[:TOP_TIPOS], filas[TOP_TIPOS:]
+    if resto:
+        principales = [*principales, (OTROS, sum(c for _, c in resto))]
+    return [TipoParticipacionOut(nombre=nombre, cantidad=numero(c), porcentaje=pct(c, total)) for nombre, c in principales]
 
 
 def _panel_empresa(db: Session, alcance: Alcance, condiciones: list, f: Filtros) -> Panel:
     estados, total, completadas, rechazadas = _conteo(db, condiciones)
     pendientes = sum(estados.get(e, 0) for e in queries.PENDIENTES)
     tasa_rechazo = porcentaje(rechazadas, total)
+    bodegas = queries.por_bodega(db, alcance, condiciones, f.bodega_id)
+    motivos, total_rechazadas = queries.motivos_rechazo(db, condiciones)
+
     kpis = [
         kpi("total_facturas", "Facturas del periodo", total),
         kpi("pendientes_cierre", "Pendientes de firma", pendientes, alerta=pendientes > 0),
@@ -84,19 +124,28 @@ def _panel_empresa(db: Session, alcance: Alcance, condiciones: list, f: Filtros)
     desglose = DesgloseOut(
         titulo="Rendimiento por Bodega", columnas=["Bodega", "Emitidas", "Completadas", "Rechazadas", "Efectividad"],
         filas=[{"nombre": nombre, "emitidas": n, "completadas": int(c), "rechazadas": int(r), "efectividad": efectividad(int(c), n)}
-               for nombre, n, c, r in queries.por_bodega(db, alcance, condiciones, f.bodega_id)])
+               for _, nombre, _, n, c, r in bodegas])
     opciones = FiltrosDisponiblesOut(
         bodegas=_opciones(queries.opciones_bodegas(db, alcance)),
         bodegueros=_opciones(queries.opciones_bodegueros(db, alcance)),
         tipos=_opciones(queries.opciones_tipos(db, queries.bodegas_del_usuario(db, alcance))))
-    return kpis, desglose, opciones
+    dashboard = {
+        "sucursales": [SucursalOut(id=i, nombre=nombre, bodeguero=bodeguero, emitidas=n, completadas=int(c), rechazadas=int(r),
+                                   efectividad=pct(int(c), n))
+                       for i, nombre, bodeguero, n, c, r in bodegas],
+        "motivos_rechazo": [MotivoRechazoOut(motivo=m, cantidad=c, porcentaje=pct(c, total_rechazadas)) for m, c in motivos],
+        "ranking_bodegueros": _ranking_bodegueros(db, alcance, condiciones, f),
+        "por_tipo": _por_tipo(db, condiciones),
+    }
+    return kpis, desglose, opciones, dashboard
 
 
 def _panel_bodeguero(db: Session, alcance: Alcance, condiciones: list, f: Filtros) -> Panel:
-    estados, _, completadas, rechazadas = _conteo(db, condiciones)
+    estados, total, completadas, rechazadas = _conteo(db, condiciones)
+    por_despachar, esperando_firma = estados.get("emitida", 0), estados.get("entregada", 0)
     kpis = [
-        kpi("por_despachar", "Por despachar", estados.get("emitida", 0)),
-        kpi("sin_firma", "Esperando firma", estados.get("entregada", 0)),
+        kpi("por_despachar", "Por despachar", por_despachar),
+        kpi("sin_firma", "Esperando firma", esperando_firma),
         kpi("completadas", "Completadas", completadas),
         kpi("rechazadas", "Rechazadas", rechazadas),
     ]
@@ -105,14 +154,23 @@ def _panel_bodeguero(db: Session, alcance: Alcance, condiciones: list, f: Filtro
         filas=[{"nombre": nombre, "emitidas": n, "completadas": c, "rechazadas": r}
                for nombre, n, c, r in queries.por_tipo(db, condiciones, f.tipo_id)])
     opciones = FiltrosDisponiblesOut(tipos=_opciones(queries.opciones_tipos(db, queries.bodegas_del_usuario(db, alcance))))
-    return kpis, desglose, opciones
+    dashboard = {
+        "meta_turno": MetaTurnoOut(completadas=completadas, total_asignadas=total, porcentaje=pct(completadas, total)),
+        "cola_operativa": ColaOperativaOut(por_despachar=por_despachar, esperando_firma=esperando_firma, rechazadas=rechazadas),
+        "incidencias_recientes": [IncidenciaOut(factura_id=i, numero_factura=n, cliente=cliente, motivo_rechazo=motivo,
+                                                fecha=fecha.date())
+                                  for i, n, cliente, motivo, fecha in queries.ultimas_rechazadas(db, condiciones)],
+    }
+    return kpis, desglose, opciones, dashboard
 
 
 def _panel_cliente(db: Session, alcance: Alcance, condiciones: list, f: Filtros) -> Panel:
     estados, _, completadas, rechazadas = _conteo(db, condiciones)
+    # El cliente no ve los borradores (emitida), así que son las entregadas
+    pendientes = sum(estados.get(e, 0) for e in queries.PENDIENTES)
+    proveedoras = queries.por_proveedora(db, condiciones)
     kpis = [
-        # El cliente no ve los borradores (emitida), así que son las entregadas
-        kpi("pendientes_accion", "Por firmar", sum(estados.get(e, 0) for e in queries.PENDIENTES)),
+        kpi("pendientes_accion", "Por firmar", pendientes),
         kpi("recibidas_total", "Aceptadas", completadas),
         kpi("rechazadas_total", "Rechazadas", rechazadas),
         kpi("empresas_proveedoras", "Empresas proveedoras", queries.empresas_proveedoras(db, condiciones)),
@@ -120,65 +178,17 @@ def _panel_cliente(db: Session, alcance: Alcance, condiciones: list, f: Filtros)
     desglose = DesgloseOut(
         titulo="Resumen por Empresa Proveedora", columnas=["Empresa", "Total Facturas", "Aceptadas", "Rechazadas"],
         filas=[{"nombre": nombre, "total_facturas": n, "aceptadas": int(a), "rechazadas": int(r)}
-               for nombre, n, a, r in queries.por_proveedora(db, condiciones)])
-    return kpis, desglose, FiltrosDisponiblesOut(empresas=_opciones(queries.opciones_proveedoras(db, alcance)))
+               for _, nombre, _, _, n, a, r in proveedoras])
+    dashboard = {
+        "accion_requerida": AccionRequeridaOut(pendientes_recibir_o_firmar=pendientes),
+        "resumen_personal": ResumenPersonalOut(aceptadas=completadas, rechazadas=rechazadas),
+        "proveedores": [ProveedorOut(id=i, razon_social=nombre, nit=f"{nit}-{dv}" if nit and dv else nit, total_pedidos=n,
+                                     aceptadas=int(a), rechazadas=int(r))
+                        for i, nombre, nit, dv, n, a, r in proveedoras],
+        "ultimos_movimientos": [MovimientoOut(factura_id=i, numero_factura=n, empresa=empresa, estado=estado, fecha=fecha.date())
+                                for i, n, empresa, estado, fecha in queries.ultimos_movimientos(db, condiciones)],
+    }
+    return kpis, desglose, FiltrosDisponiblesOut(empresas=_opciones(queries.opciones_proveedoras(db, alcance))), dashboard
 
 
 PANELES = {"admin": _panel_admin, "empresa": _panel_empresa, "bodeguero": _panel_bodeguero, "cliente": _panel_cliente}
-
-
-# ===== FORMATO ANTERIOR =====
-# DEPRECATED: tarjetas y series. Se retira cuando el frontend confirme que usa el nuevo (con los parámetros desde y hasta).
-# No le aplican los filtros nuevos.
-
-def formato_anterior(db: Session, alcance: Alcance, desde: date, hasta: date) -> dict:
-    usuario = alcance.usuario
-    condiciones = queries.condiciones_facturas(alcance, desde, hasta)
-
-    por_estado = queries.conteo_por_estado(db, condiciones)
-    total = sum(por_estado.values())
-    facturado = queries.total_facturado(db, condiciones)
-    pendientes = por_estado.get("entregada", 0)  # entregadas que el cliente aún no firma ni rechaza
-    rechazadas = por_estado.get("rechazada", 0)
-    por_fecha = serie("por_fecha", "Facturas en el periodo", "linea",
-                      puntos_por_fecha(queries.facturas_por_dia(db, condiciones), desde, hasta))
-
-    if es_cliente(usuario):
-        tarjetas = [
-            tarjeta("facturas", "Mis facturas", total),
-            tarjeta("facturado", "Total de mis facturas", facturado, "$"),
-            tarjeta("pendientes", "Por firmar", pendientes),
-            tarjeta("rechazadas", "Rechazadas", rechazadas),
-        ]
-        series = [
-            serie("por_estado", "Mis facturas por estado", "barras", puntos_por_estado(por_estado, incluir_emitida=False)),
-            por_fecha,
-        ]
-    else:
-        tarjetas = [
-            tarjeta("facturas", "Facturas", total),
-            tarjeta("facturado", "Facturado", facturado, "$"),
-            tarjeta("pendientes", "Pendientes de firma", pendientes),
-            tarjeta("rechazadas", "Rechazadas", rechazadas),
-        ]
-        if alcance.es_admin:
-            tarjetas += [
-                tarjeta("usuarios_activos", "Usuarios activos", queries.usuarios_activos(db, alcance)),
-                tarjeta("bodegas_activas", "Bodegas activas", queries.bodegas_activas(db, alcance)),
-            ]
-        else:
-            mis_bodegas = queries.bodegas_del_usuario(db, alcance)
-            if alcance.es_empresa:
-                tarjetas.append(tarjeta("bodegueros", "Mis bodegueros", queries.bodegueros(db, alcance)))
-            tarjetas += [
-                tarjeta("bodegas", "Mis bodegas", len(mis_bodegas)),
-                tarjeta("tipos", "Tipos en mis bodegas", queries.tipos_en_bodegas(db, mis_bodegas)),
-            ]
-        series = [
-            serie("por_estado", "Facturas por estado", "barras", puntos_por_estado(por_estado)),
-            por_fecha,
-            serie("por_bodega", "Facturado por bodega", "barras", queries.facturado_por_bodega(db, condiciones)),
-            serie("top_productos", "Productos más vendidos", "barras", queries.productos_mas_vendidos(db, condiciones)),
-        ]
-
-    return {"tarjetas": tarjetas, "series": series}

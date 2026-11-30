@@ -42,11 +42,13 @@ def crear_empresa(db: Session, datos: EmpresaCreate, estado: str, creado_por: in
     """Agrega la empresa y su usuario (rol empresa, con el correo, la contraseña y el nombre del representante). No hace commit."""
     nit, dv = datos.nit.split("-")
     empresa = Empresa(razon_social=datos.razon_social, nit=nit, dv=dv, correo=datos.correo, telefono=datos.telefono,
-                      direccion=datos.direccion, representante=datos.representante, estado=estado)
+                      direccion=datos.direccion, representante=datos.representante, estado=estado,
+                      creado_por=creado_por, actualizado_por=creado_por)
     db.add(empresa)
     db.flush()  # para obtener el id; todavía no queda guardada
-    _crear_usuario(db, "empresa", datos.contrasena, nombre=datos.representante, correo=datos.correo, empresa_id=empresa.id,
-                   creado_por=creado_por, actualizado_por=creado_por)
+    usuario = _crear_usuario(db, "empresa", datos.contrasena, nombre=datos.representante, correo=datos.correo,
+                             empresa_id=empresa.id, creado_por=creado_por, actualizado_por=creado_por)
+    empresa.creado_por = empresa.actualizado_por = usuario.creado_por  # en el registro público, su propio usuario
     return empresa
 
 
@@ -59,6 +61,8 @@ def _crear_usuario(db: Session, rol_nombre: str, contrasena: str, **campos) -> U
     usuario.permisos = list(rol.permisos)
     db.add(usuario)
     db.flush()  # para obtener el id antes del commit
+    if usuario.creado_por is None:  # registro público: no hay sesión, la cuenta la crea la misma persona
+        usuario.creado_por = usuario.actualizado_por = usuario.id
     return usuario
 
 

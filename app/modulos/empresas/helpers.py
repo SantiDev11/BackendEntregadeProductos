@@ -26,6 +26,22 @@ def get_empresa_or_404(db: Session, empresa_id: int) -> Empresa:
     return empresa
 
 
+def get_empresa_visible(db: Session, empresa_id: int, usuario: Usuario) -> Empresa:
+    """La empresa para ver o editar: el admin, cualquiera; el rol empresa, solo la suya (otra responde 404, igual que si no
+    existiera, para no revelar que existe)."""
+    if usuario.rol.nombre != "admin" and usuario.empresa_id != empresa_id:
+        raise errors.empresa_no_encontrada()
+    return get_empresa_or_404(db, empresa_id)
+
+
+def validate_correo_libre(db: Session, correo: str, empresa_id: int) -> None:
+    """Lanza 400 si el correo ya lo tiene otra empresa o un usuario que no es de esta empresa."""
+    if queries.existe_correo(db, correo, empresa_id):
+        raise errors.correo_duplicado()
+    if queries.correo_de_usuario_ajeno(db, correo, empresa_id):
+        raise errors.correo_de_usuario()
+
+
 def validate_empresa_id(db: Session, valor) -> int:
     """El empresa_id que envía el admin al crear. Lanza 422 si falta, si no es un número entero o si no existe,
     y 400 si la empresa no está activa."""

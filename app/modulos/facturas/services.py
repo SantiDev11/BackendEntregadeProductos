@@ -71,7 +71,7 @@ def crear_factura(datos: FacturaCreate, db: Session, usuario: Usuario):
         adquiriente_datos=helpers.datos_adquiriente(cliente),
         observaciones=datos.observaciones or None,
         estado_orden="emitida",
-        detalles=helpers.armar_detalles(datos.detalle),
+        detalles=helpers.armar_detalles(datos.detalle, usuario.id),
         creado_por=usuario.id,
         actualizado_por=usuario.id,
     )
@@ -106,7 +106,7 @@ def actualizar_factura(datos: FacturaUpdate, factura_id: int, db: Session, usuar
 
     if datos.detalle is not None:
         validate_tipos(db, datos.detalle, orden.bodega_id, ya_estaban={d.tipo_id for d in orden.detalles})
-        orden.detalles = helpers.armar_detalles(datos.detalle)  # reemplaza todas las líneas
+        orden.detalles = helpers.armar_detalles(datos.detalle, usuario.id)  # reemplaza todas las líneas
     elif "bodega_id" in cambios:
         validate_tipos(db, orden.detalles, orden.bodega_id, ya_estaban={d.tipo_id for d in orden.detalles})  # si cambia la bodega, las líneas actuales deben servir
 

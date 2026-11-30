@@ -30,6 +30,8 @@ class Empresa(Base):
 
     creado_en = Column(DateTime, nullable=False, server_default=func.now())
     actualizado_en = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
+    creado_por = Column(Integer, nullable=True)  # id del usuario que la creó (sin ForeignKey, como en las demás tablas)
+    actualizado_por = Column(Integer, nullable=True)  # id del usuario que hizo el último cambio
 
     @property
     def nit_completo(self) -> str | None:

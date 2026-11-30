@@ -8,10 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.core.alcance import Alcance
 from app.modulos.estadisticas import errors, queries
-from app.modulos.estadisticas.schemas import AlertaOut, KpiOut, PuntoFechaOut, PuntoOut, SerieOut, TarjetaOut
+from app.modulos.estadisticas.schemas import AlertaOut, KpiOut, PuntoFechaOut
 
-ETIQUETAS_ESTADO = {"emitida": "Emitida", "entregada": "Entregada", "firmada": "Firmada",
-                    "rechazada": "Rechazada", "recibida": "Recibida"}
 MAX_DIAS_POR_DIA = 62  # hasta ~2 meses la serie va día por día; si el rango es mayor, va mes por mes
 
 
@@ -42,7 +40,8 @@ class Filtros:
 
 
 def perfil_de(alcance: Alcance) -> str:
-    """Qué panel recibe: el de su rol. Los roles personalizados reciben el del bodeguero (solo lo que crearon)."""
+    """Qué panel recibe: el de su rol. Los roles personalizados reciben el del bodeguero, pero con todas las facturas
+    de su alcance (todas las empresas, o la suya si tiene), no solo las que crearon."""
     rol = alcance.usuario.rol.nombre
     return rol if rol in FILTROS else "bodeguero"
 
@@ -65,11 +64,11 @@ def filtros_validos(db: Session, alcance: Alcance, perfil: str, f: Filtros) -> F
 
 # ===== PERIODO =====
 
-def periodo_pedido(fecha_inicio: date | None, fecha_fin: date | None, desde: date | None, hasta: date | None) -> tuple[date, date]:
-    """El periodo completo. `desde` y `hasta` están en desuso: solo cuentan si no llega el parámetro nuevo."""
-    inicio, fin = periodo(fecha_inicio or desde, fecha_fin or hasta)
+def periodo_pedido(fecha_inicio: date | None, fecha_fin: date | None) -> tuple[date, date]:
+    """El periodo completo. 422 si `fecha_fin` es anterior a `fecha_inicio`."""
+    inicio, fin = periodo(fecha_inicio, fecha_fin)
     if fin < inicio:
-        raise errors.rango_invalido() if fecha_fin else errors.rango_anterior_invalido()
+        raise errors.rango_invalido()
     return inicio, fin
 
 
@@ -102,8 +101,13 @@ def kpi(clave: str, titulo: str, valor, alerta: bool = False, formato: str = "nu
     return KpiOut(clave=clave, titulo=titulo, valor=numero(valor), formato=formato, alerta=alerta)
 
 
+def pct(parte, total) -> float:
+    """% de `parte` sobre `total` como número con 1 decimal (0.0 si no hay total)."""
+    return float(porcentaje(parte, total))
+
+
 def efectividad(completadas: int, total: int) -> str:
-    """"95.6%": facturas completadas sobre el total."""
+    """"95.6%": facturas completadas sobre el total (para las filas de `desglose_principal`)."""
     return f"{porcentaje(completadas, total)}%"
 
 
@@ -127,31 +131,7 @@ def serie_temporal(por_dia: dict[date, tuple[int, int]], desde: date, hasta: dat
 
 
 def alertas(filas) -> list[AlertaOut]:
-    return [AlertaOut(factura_id=i, numero_factura=numero_, motivo_rechazo=motivo, fecha=fecha.date()) for i, numero_, motivo, fecha in filas]
+    """Las filas de queries.ultimas_rechazadas, sin el cliente."""
+    return [AlertaOut(factura_id=i, numero_factura=numero_, motivo_rechazo=motivo, fecha=fecha.date())
+            for i, numero_, _, motivo, fecha in filas]
 
-
-def tarjeta(clave: str, etiqueta: str, valor, sufijo: str = "") -> TarjetaOut:
-    return TarjetaOut(clave=clave, etiqueta=etiqueta, valor=numero(valor), sufijo=sufijo)
-
-
-def serie(clave: str, titulo: str, tipo: str, puntos: list[tuple[str, float]]) -> SerieOut:
-    return SerieOut(clave=clave, titulo=titulo, tipo=tipo,
-                    datos=[PuntoOut(etiqueta=e, valor=numero(v)) for e, v in puntos])
-
-
-def puntos_por_estado(conteo: dict[str, int], incluir_emitida: bool = True) -> list[tuple[str, int]]:
-    """Las barras de los 5 estados, en el orden del flujo, con 0 en los que no tienen facturas."""
-    return [(etiqueta, conteo.get(estado, 0)) for estado, etiqueta in ETIQUETAS_ESTADO.items()
-            if incluir_emitida or estado != "emitida" or conteo.get(estado)]
-
-
-def puntos_por_fecha(por_dia: dict[date, int], desde: date, hasta: date) -> list[tuple[str, int]]:
-    """Facturas por día (rangos de hasta 62 días) o por mes, con 0 en los días/meses sin facturas
-    para que la línea no tenga huecos."""
-    if (hasta - desde).days < MAX_DIAS_POR_DIA:
-        dias = [desde + timedelta(days=i) for i in range((hasta - desde).days + 1)]
-        return [(d.isoformat(), por_dia.get(d, 0)) for d in dias]
-    por_mes = {d.isoformat()[:7]: 0 for d in dias_o_meses(desde, hasta)}
-    for d, n in por_dia.items():
-        por_mes[d.isoformat()[:7]] += n
-    return list(por_mes.items())

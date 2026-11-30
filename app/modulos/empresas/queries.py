@@ -10,6 +10,17 @@ from app.modulos.tipos.models import Tipo
 from app.modulos.usuarios.models import Usuario
 
 
+def existe_correo(db: Session, correo: str, excluir_id: int) -> bool:
+    """True si otra empresa ya tiene ese correo de contacto (sin distinguir mayúsculas)."""
+    return db.query(Empresa.id).filter(func.lower(Empresa.correo) == correo.lower(), Empresa.id != excluir_id).first() is not None
+
+
+def correo_de_usuario_ajeno(db: Session, correo: str, empresa_id: int) -> bool:
+    """True si un usuario que no es de esta empresa entra con ese correo."""
+    return (db.query(Usuario.id).filter(func.lower(Usuario.correo) == correo.lower(),
+                                        or_(Usuario.empresa_id.is_(None), Usuario.empresa_id != empresa_id)).first() is not None)
+
+
 def existe_nit(db: Session, nit: str, excluir_id: int | None = None) -> bool:
     """True si otra empresa ya tiene ese NIT (sin el dígito de verificación)."""
     query = db.query(Empresa).filter(Empresa.nit == nit)
@@ -67,27 +78,29 @@ def lo_que_impide_eliminar(db: Session, empresa_id: int) -> list[str]:
     return list(dict.fromkeys(encontrados))  # sin repetidos, en orden
 
 
-def suspender_en_cascada(db: Session, empresa_id: int) -> None:
+def suspender_en_cascada(db: Session, empresa_id: int, por: int) -> None:
     """Desactiva los usuarios, bodegas y tipos activos de la empresa y los marca, para saber cuáles reactivar después.
     Lo que ya estaba inactivo no se marca: al reactivar la empresa sigue inactivo. No hace commit.
     (Un usuario inactivo por su rol tampoco se marca: si reactivan el rol mientras la empresa no está activa, el rol lo deja
     esperando a la empresa.)"""
     for modelo in (Usuario, Bodega, Tipo):
         db.query(modelo).filter(modelo.empresa_id == empresa_id, modelo.estado.is_(True)).update(
-            {modelo.estado: False, modelo.desactivado_por_empresa: True}, synchronize_session=False)
+            {modelo.estado: False, modelo.desactivado_por_empresa: True, modelo.actualizado_por: por},
+            synchronize_session=False)
 
 
-def reactivar_en_cascada(db: Session, empresa_id: int) -> None:
+def reactivar_en_cascada(db: Session, empresa_id: int, por: int) -> None:
     """Vuelve a activar solo lo que desactivó la suspensión. Un usuario cuyo rol sigue inactivo pierde la marca de la
     empresa pero sigue inactivo: lo reactivará su rol. No hace commit."""
     for modelo in (Bodega, Tipo):
         db.query(modelo).filter(modelo.empresa_id == empresa_id, modelo.desactivado_por_empresa.is_(True)).update(
-            {modelo.estado: True, modelo.desactivado_por_empresa: False}, synchronize_session=False)
+            {modelo.estado: True, modelo.desactivado_por_empresa: False, modelo.actualizado_por: por},
+            synchronize_session=False)
     marcados = (Usuario.empresa_id == empresa_id, Usuario.desactivado_por_empresa.is_(True))
     db.query(Usuario).filter(*marcados, Usuario.desactivado_por_rol.is_(True)).update(
-        {Usuario.desactivado_por_empresa: False}, synchronize_session=False)
-    db.query(Usuario).filter(*marcados).update({Usuario.estado: True, Usuario.desactivado_por_empresa: False},
-                                               synchronize_session=False)
+        {Usuario.desactivado_por_empresa: False, Usuario.actualizado_por: por}, synchronize_session=False)
+    db.query(Usuario).filter(*marcados).update(
+        {Usuario.estado: True, Usuario.desactivado_por_empresa: False, Usuario.actualizado_por: por}, synchronize_session=False)
 
 
 def bloquear(db: Session, empresa_id: int) -> None:

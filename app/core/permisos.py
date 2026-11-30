@@ -44,7 +44,8 @@ CATALOGO = [
 
 NOMBRES = {nombre for nombre, _ in CATALOGO}
 
-# Plantilla de cada rol: se copia a los usuarios NUEVOS de ese rol (después cada usuario se maneja aparte)
+# Plantilla inicial de cada rol: se copia a los usuarios nuevos. Lo que después se agregue o quite al rol
+# con PUT /roles/{id}/permisos también les llega a los usuarios que ya lo tienen
 _FACTURAS_GESTION = ["facturas_view", "facturas_create", "facturas_edit", "facturas_delete",
                      "facturas_entregar", "facturas_recibir", "facturas_pdf"]
 PLANTILLAS = {

@@ -1,12 +1,12 @@
 # Consultas a la base de datos del módulo Roles
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, insert, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.modulos.bodegas.models import Bodega
 from app.modulos.empresas.models import Empresa
 from app.modulos.permisos.models import Permiso
 from app.modulos.roles.models import Rol
-from app.modulos.usuarios.models import Usuario
+from app.modulos.usuarios.models import Usuario, usuario_permisos
 
 
 def obtener(db: Session, rol_id: int) -> Rol | None:
@@ -51,22 +51,41 @@ def tiene_usuarios(db: Session, rol_id: int) -> bool:
     return db.query(Usuario).filter(Usuario.rol_id == rol_id).first() is not None
 
 
-def desactivar_usuarios(db: Session, rol_id: int) -> None:
+def desactivar_usuarios(db: Session, rol_id: int, por: int) -> None:
     """Desactiva los usuarios activos del rol y los marca, para reactivar solo esos después. También marca a los que ya
     estaban inactivos por la suspensión de su empresa: si reactivan la empresa, siguen inactivos mientras el rol lo esté.
     Las bodegas que tenían a cargo quedan sin bodeguero (como al desactivar un bodeguero). No hace commit."""
     db.query(Usuario).filter(Usuario.rol_id == rol_id, or_(Usuario.estado.is_(True), Usuario.desactivado_por_empresa.is_(True))).update(
-        {Usuario.estado: False, Usuario.desactivado_por_rol: True}, synchronize_session=False)
+        {Usuario.estado: False, Usuario.desactivado_por_rol: True, Usuario.actualizado_por: por}, synchronize_session=False)
     del_rol = select(Usuario.id).where(Usuario.rol_id == rol_id, Usuario.desactivado_por_rol.is_(True))
-    db.query(Bodega).filter(Bodega.bodeguero_id.in_(del_rol)).update({Bodega.bodeguero_id: None}, synchronize_session=False)
+    db.query(Bodega).filter(Bodega.bodeguero_id.in_(del_rol)).update({Bodega.bodeguero_id: None, Bodega.actualizado_por: por},
+                                                                     synchronize_session=False)
 
 
-def reactivar_usuarios(db: Session, rol_id: int) -> None:
+def reactivar_usuarios(db: Session, rol_id: int, por: int) -> None:
     """Vuelve a activar solo los usuarios que desactivó el rol. Si su empresa no está activa (suspendida, pendiente o
     rechazada), pasan a esperar a la empresa: siguen inactivos y los reactivará ella al quedar activa. No hace commit."""
     marcados = (Usuario.rol_id == rol_id, Usuario.desactivado_por_rol.is_(True))
     empresa_no_activa = Usuario.empresa_id.in_(select(Empresa.id).where(Empresa.estado != "activa"))
     db.query(Usuario).filter(*marcados, empresa_no_activa).update(
-        {Usuario.desactivado_por_rol: False, Usuario.desactivado_por_empresa: True}, synchronize_session=False)
-    db.query(Usuario).filter(*marcados).update({Usuario.estado: True, Usuario.desactivado_por_rol: False},
-                                               synchronize_session=False)
+        {Usuario.desactivado_por_rol: False, Usuario.desactivado_por_empresa: True, Usuario.actualizado_por: por},
+        synchronize_session=False)
+    db.query(Usuario).filter(*marcados).update(
+        {Usuario.estado: True, Usuario.desactivado_por_rol: False, Usuario.actualizado_por: por}, synchronize_session=False)
+
+
+def propagar_permisos(db: Session, rol_id: int, agregados: set[int], quitados: set[int], por: int) -> None:
+    """Aplica a los usuarios que ya tienen el rol (activos o no) solo lo que cambió en su plantilla: les agrega los
+    permisos nuevos que no tengan y les quita los retirados. Los permisos extra que se les dieron aparte no se tocan.
+    No hace commit."""
+    if not agregados and not quitados:
+        return
+    db.query(Usuario).filter(Usuario.rol_id == rol_id).update({Usuario.actualizado_por: por}, synchronize_session=False)
+    del_rol = select(Usuario.id).where(Usuario.rol_id == rol_id)
+    if quitados:
+        db.execute(delete(usuario_permisos).where(usuario_permisos.c.usuario_id.in_(del_rol),
+                                                  usuario_permisos.c.permiso_id.in_(quitados)))
+    for permiso_id in agregados:
+        ya_lo_tienen = select(usuario_permisos.c.usuario_id).where(usuario_permisos.c.permiso_id == permiso_id)
+        faltan = select(Usuario.id, permiso_id).where(Usuario.rol_id == rol_id, Usuario.id.not_in(ya_lo_tienen))
+        db.execute(insert(usuario_permisos).from_select(["usuario_id", "permiso_id"], faltan))

@@ -2,11 +2,13 @@
 
 API REST para la **entrega de productos con factura electrónica simulada**.
 
-Hay cuatro roles:
+Hay cuatro roles base:
 - El **admin** gestiona todo y aprueba las empresas.
-- La **empresa** se registra y, cuando el admin la aprueba, gestiona lo suyo (los filtros por empresa están en desarrollo).
+- La **empresa** se registra y, cuando el admin la aprueba, gestiona sus bodegueros, bodegas, tipos y facturas, y edita sus datos.
 - El **bodeguero** maneja sus bodegas, su catálogo de tipos y emite facturas.
 - El **cliente** recibe las facturas y las acepta con su firma o las rechaza.
+
+El admin puede crear **roles personalizados** (por ejemplo, "auditor"): ven todo lo de su alcance y solo hacen lo que permitan sus permisos.
 
 Hecho con **FastAPI + SQLAlchemy + MySQL**. Lo consume un frontend en Vue.
 
@@ -54,6 +56,13 @@ Hecho con **FastAPI + SQLAlchemy + MySQL**. Lo consume un frontend en Vue.
 
    ```powershell
    python -m app.config.seed
+   ```
+
+   Opcional, datos de demostración (2 empresas, 4 bodegueros, 4 bodegas, 4 clientes y 16 facturas en estados variados).
+   Todos esos usuarios usan la contraseña de `DEMO_CLAVE` en `app/config/seed_demo.py`:
+
+   ```powershell
+   python -m app.config.seed_demo
    ```
 
 5. **Levantar el servidor:**
@@ -150,6 +159,8 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 ### Permisos
 - Se comprueban **por usuario**, en la tabla `usuario_permisos`.
 - Al crear un usuario se le copian los permisos de la plantilla de su rol. Después el admin puede agregarle o quitarle permisos.
+- Si se cambian los permisos de un rol (`PUT /roles/{id}/permisos`), lo agregado y lo quitado se aplica también a los usuarios
+  que ya tienen ese rol. Los permisos que cada uno tenga ajustados aparte se conservan.
 - El rol `admin` siempre pasa.
 
 ### Empresas y registro
@@ -166,8 +177,21 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 - Los teléfonos van como texto, pero solo con dígitos (7 a 15).
 - Los documentos van como texto, con **letras y números** (hasta 30), porque los extranjeros pueden llevar letras. Sin espacios ni símbolos.
 
+### Quién ve qué (alcance)
+- **admin:** todo; en los listados puede filtrar con `?empresa_id=`.
+- **empresa:** todo lo de su empresa.
+- **bodeguero:** sus bodegas, los tipos de ellas y las facturas que creó.
+- **rol personalizado:** sin empresa, lo de todas las empresas (como el admin); con empresa, todo lo de su empresa.
+- **cliente:** las facturas que son para él.
+- Lo que no le toca responde **404**, como si no existiera.
+
+### Protecciones
+- Ningún usuario administrador se puede eliminar, ni el rol `admin`. Nadie se desactiva ni se elimina a sí mismo.
+- No se elimina lo que tiene facturas (usuarios, bodegas, empresas) ni un rol con usuarios: se puede desactivar.
+- Cada tabla guarda `creado_por`, `actualizado_por`, `creado_en` y `actualizado_en`, también en los cambios en cascada.
+
 ### Bodegas
-- El admin ve todas. Los demás usuarios solo ven las suyas.
+- Cada bodega es de una empresa y su bodeguero debe ser de esa misma empresa.
 
 ### Tipos
 - Cada bodega tiene su propio catálogo, y el nombre es único dentro de cada bodega.
@@ -175,7 +199,7 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 
 ### Facturas
 - **Quién ve qué:**
-  - El admin ve todas.
+  - El admin ve todas; la empresa y los roles personalizados, todas las de su alcance.
   - El bodeguero solo ve las que creó.
   - El cliente ve las que creó y las que llevan su `cliente_id`, menos las que siguen en `emitida`.
   - Si la factura no es del usuario, la respuesta es **404**.
@@ -193,9 +217,14 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 
 ### Estadísticas
 - Un solo endpoint, `GET /estadisticas/resumen`, con el permiso `estadisticas_view`.
-- Un panel por rol, todos con la misma forma: `kpis`, `desglose_principal`, `serie_temporal`, `alertas_detalle` y `filtros_disponibles`. Por defecto, el mes actual.
+- `generado_para` dice qué dashboard pintar: `admin`, `empresa`, `bodeguero` o `cliente` (los roles personalizados reciben `bodeguero`).
+- Siempre trae `periodo`, `filtros_disponibles`, `kpis`, `desglose_principal`, `serie_temporal` y `alertas_detalle`, más los bloques
+  del dashboard de su perfil (los de los otros perfiles llegan en `null`). Por defecto, el mes actual.
 - Cuenta las facturas con la misma regla de dueño de `GET /facturas`. Los filtros que no son del rol se ignoran: el alcance sale del token.
-- `desde`, `hasta`, `tarjetas` y `series` están en desuso, pero siguen funcionando hasta que el frontend confirme.
+
+### Empresas: ver y editar la propia
+- `GET /empresas/{id}` y `PUT /empresas/{id}`: el admin, cualquier empresa; el rol `empresa`, solo la suya (otra responde 404).
+- El `PUT` exige `razon_social`, `representante`, `correo`, `telefono` y `direccion`. Si llegan `nit`, `estado` o `motivo_rechazo`, responde 422.
 
 ### Errores
 - Siempre en español, con la forma `{"detail": "..."}`.
@@ -233,4 +262,5 @@ Get-Content migraciones\008_numeracion_por_empresa.sql | mysql -u root entrega_p
 python migraciones\009_emisor_por_empresa.py           # opcional: solo muestra qué haría; con --aplicar lo guarda
 Get-Content migraciones\010_desactivado_por_empresa.sql | mysql -u root entrega_productos
 Get-Content migraciones\011_desactivado_por_rol.sql | mysql -u root entrega_productos
+Get-Content migraciones\012_auditoria_empresas.sql | mysql -u root entrega_productos
 ```

@@ -1,5 +1,5 @@
 # Lógica de cada endpoint de Bodegas. El router solo recibe la petición y llama a estas funciones.
-# Alcance: admin todas; empresa las de su empresa; los demás solo las que les pertenecen (ver core/alcance.py).
+# Alcance: admin todas; empresa y roles personalizados todas las de su alcance; el bodeguero solo las suyas (ver core/alcance.py).
 from sqlalchemy.orm import Session
 
 from app.core.alcance import Alcance, alcance_de
@@ -75,7 +75,7 @@ def actualizar(db: Session, bodega_id: int, datos: BodegaUpdate, usuario: Usuari
     # Desactivarla la deja sin bodeguero y pasa sus tipos a generales de la empresa (no se borran ni se desactivan)
     if cambios.get("estado") is False:
         cambios["bodeguero_id"] = None
-        queries.soltar_tipos(db, bodega_id)
+        queries.soltar_tipos(db, bodega_id, usuario.id)
 
     if "nombre" in cambios:
         validate_unique_bodega_name(db, cambios["nombre"], excluir_id=bodega_id)
@@ -103,6 +103,6 @@ def eliminar(db: Session, bodega_id: int, usuario: Usuario) -> None:
     y su bodeguero queda sin esta bodega; ninguno se borra ni se desactiva."""
     bodega = get_bodega_or_404(db, bodega_id, usuario)
     validate_se_puede_eliminar(db, bodega_id)
-    queries.soltar_tipos(db, bodega_id)
+    queries.soltar_tipos(db, bodega_id, usuario.id)
     db.delete(bodega)
     db.commit()

@@ -1,16 +1,13 @@
 # Validaciones y reglas del módulo Tipos. Si algo no se cumple, lanzan el error de errors.py.
-# Cada tipo pertenece a una bodega: el admin maneja todos; cualquier otro usuario solo los de sus bodegas.
+# Cada tipo pertenece a una bodega: el admin (y un rol personalizado sin empresa) maneja todos; la empresa y un rol
+# personalizado con empresa, los de su empresa; el bodeguero solo los de sus bodegas.
 from sqlalchemy.orm import Session
 
-from app.core.alcance import alcance_de
+from app.core.alcance import alcance_de, es_global
 from app.modulos.bodegas.models import Bodega
 from app.modulos.tipos import errors, queries
 from app.modulos.tipos.models import Tipo
 from app.modulos.usuarios.models import Usuario
-
-
-def es_admin(usuario: Usuario) -> bool:
-    return usuario.rol.nombre == "admin"
 
 
 def bodegas_permitidas(db: Session, usuario: Usuario) -> list[int] | None:
@@ -34,9 +31,9 @@ def get_tipo_or_404(db: Session, tipo_id: int, usuario: Usuario) -> Tipo:
 
 def bodega_para_nuevo_tipo(db: Session, usuario: Usuario, bodega_id: int | None) -> int | None:
     """Decide a qué bodega va un tipo nuevo.
-    - Admin: la que envía (debe existir) o ninguna si no la envía.
+    - Admin (o rol personalizado sin empresa): la que envía (debe existir) o ninguna si no la envía.
     - Otro usuario: su única bodega; si tiene varias, la que envía (debe ser suya); si no tiene, 400."""
-    if es_admin(usuario):
+    if es_global(usuario):
         if bodega_id is not None and queries.obtener_bodega(db, bodega_id) is None:
             raise errors.bodega_invalida()
         return bodega_id

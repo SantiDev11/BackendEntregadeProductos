@@ -139,7 +139,8 @@ Crea un usuario nuevo con su contraseña y su rol.
   Cuando crea una empresa, el usuario queda en la empresa **del token** y el `empresa_id` del cuerpo se **ignora**.
   También se ignora en los demás roles (admin, cliente...), que no pertenecen a una empresa.
 - **Permisos:** el rol funciona como **plantilla**. Al crear el usuario se le copian los permisos que tenga su rol
-  en ese momento. Después se cambian con `PUT /usuarios/{id}/permisos`.
+  en ese momento. Después se cambian con `PUT /usuarios/{id}/permisos`, y los cambios posteriores a la plantilla del rol
+  (`PUT /roles/{id}/permisos`) también le llegan.
 - `telefono` solo acepta **números** (de 7 a 15 dígitos). `numero_documento` acepta letras y números, con cualquier tipo de documento.
 - `rol_id` debe ser un número: `3`, no `"3"`.
 - El `numero_documento` debe ser único. `tipo_documento` se acepta en minúsculas y se guarda en mayúsculas.
@@ -273,7 +274,7 @@ def cambiar_estado_usuario(
 
 # ===== PERMISOS DEL USUARIO =====
 # Los permisos efectivos de cada usuario son SOLO los suyos (tabla usuario_permisos).
-# El rol únicamente sirve de plantilla al crear el usuario.
+# El rol es la plantilla: se copia al crear el usuario y lo que después se le agregue o quite también le llega.
 
 
 @router.get(
@@ -408,7 +409,9 @@ Elimina un usuario de forma **definitiva** (no es un borrado lógico).
 - `usuario_id` (en la ruta): id del usuario a eliminar.
 
 **Reglas:**
-- El admin **no puede eliminarse a sí mismo**, y solo un admin puede eliminar a otro (403 a los demás).
+- El admin **no puede eliminarse a sí mismo** (400).
+- **Ningún usuario administrador se puede eliminar**, ni siquiera lo puede hacer otro admin: responde 400
+  `El usuario administrador no se puede eliminar`. A quien no es admin le responde 403, como antes.
 - Si tiene facturas (como cliente o porque las creó), no se elimina y responde 400. Se puede desactivar.
 - Las bodegas que tenía a cargo **no** se borran ni se desactivan: quedan sin bodeguero (`bodeguero_id: null`), a la espera de otro.
 - Para quitarle el acceso sin borrarlo, usa `PATCH /usuarios/{id}/estado` con `{"estado": false}`.

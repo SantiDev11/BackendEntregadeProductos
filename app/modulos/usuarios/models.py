@@ -5,7 +5,8 @@ from app.config.database import Base
 from app.modulos.comun.mixins import EstadoAuditoriaMixin
 
 # Tabla intermedia: permisos de cada usuario (son sus permisos efectivos).
-# El rol solo sirve de plantilla: al crear el usuario se copian los permisos de su rol.
+# El rol es la plantilla: al crear el usuario se copian los permisos de su rol, y lo que después se le agregue o
+# quite al rol también se aplica a sus usuarios (sin tocar los permisos que se les ajustaron aparte).
 usuario_permisos = Table(
     "usuario_permisos",
     Base.metadata,

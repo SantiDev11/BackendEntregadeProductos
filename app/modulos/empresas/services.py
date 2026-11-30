@@ -3,8 +3,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.modulos.empresas import errors, queries
-from app.modulos.empresas.helpers import (empresa_salida, get_empresa_or_404, validate_cambio_estado, validate_se_puede_eliminar,
-                                          validate_unique_nit)
+from app.modulos.empresas.helpers import (empresa_salida, get_empresa_or_404, get_empresa_visible, validate_cambio_estado,
+                                          validate_correo_libre, validate_se_puede_eliminar)
 from app.modulos.empresas.models import ESTADOS_EMPRESA, Empresa
 from app.modulos.empresas.schemas import EmpresaCreate, EmpresaEstadoUpdate, EmpresaOut, EmpresaPaginado, EmpresaUpdate
 from app.modulos.registro.services import crear_empresa, guardar_todo_o_nada
@@ -27,9 +27,9 @@ def listar(db: Session, q: str | None, estado: str | None, page: int, limit: int
     return EmpresaPaginado(data=[empresa_salida(e, totales[e.id]) for e in empresas], total=total, page=page, limit=limit)
 
 
-def obtener(db: Session, empresa_id: int) -> EmpresaOut:
-    """Devuelve una empresa por su id, con sus totales."""
-    return _con_totales(db, get_empresa_or_404(db, empresa_id))
+def obtener(db: Session, empresa_id: int, usuario: Usuario) -> EmpresaOut:
+    """Devuelve una empresa por su id, con sus totales (el rol empresa, solo la suya)."""
+    return _con_totales(db, get_empresa_visible(db, empresa_id, usuario))
 
 
 def crear(db: Session, datos: EmpresaCreate, admin: Usuario) -> EmpresaOut:
@@ -38,23 +38,17 @@ def crear(db: Session, datos: EmpresaCreate, admin: Usuario) -> EmpresaOut:
     return _con_totales(db, empresa)
 
 
-def actualizar(db: Session, empresa_id: int, datos: EmpresaUpdate) -> EmpresaOut:
-    """Actualiza solo los campos enviados (los que lleguen en null se ignoran). No cambia el estado ni su usuario."""
-    empresa = get_empresa_or_404(db, empresa_id)
-    cambios = datos.model_dump(exclude_none=True)
-    if "nit" in cambios:
-        cambios["nit"], cambios["dv"] = cambios["nit"].split("-")
-        validate_unique_nit(db, cambios["nit"], excluir_id=empresa_id)
+def actualizar(db: Session, empresa_id: int, datos: EmpresaUpdate, usuario: Usuario) -> EmpresaOut:
+    """Reemplaza razón social, representante, correo, teléfono y dirección (el rol empresa, solo en la suya) y registra
+    quién hizo el cambio. No cambia el NIT, el estado ni su usuario."""
+    empresa = get_empresa_visible(db, empresa_id, usuario)
+    cambios = datos.model_dump()  # nit, estado y motivo_rechazo no llegan aquí: el schema los rechaza
+    validate_correo_libre(db, cambios["correo"], empresa_id)
 
     for campo, valor in cambios.items():
         setattr(empresa, campo, valor)
-    try:
-        db.commit()
-    except IntegrityError:
-        # Otra petición guardó el mismo NIT al mismo tiempo
-        db.rollback()
-        validate_unique_nit(db, cambios.get("nit", ""), excluir_id=empresa_id)
-        raise
+    empresa.actualizado_por = usuario.id
+    db.commit()
     return _con_totales(db, empresa)
 
 
@@ -73,18 +67,19 @@ def eliminar(db: Session, empresa_id: int) -> None:
         raise errors.cambio_al_eliminar()
 
 
-def cambiar_estado(db: Session, empresa_id: int, datos: EmpresaEstadoUpdate) -> EmpresaOut:
+def cambiar_estado(db: Session, empresa_id: int, datos: EmpresaEstadoUpdate, admin: Usuario) -> EmpresaOut:
     """Aprueba, rechaza, suspende o reactiva una empresa. El motivo solo se guarda al rechazar.
     Suspenderla desactiva sus usuarios, bodegas y tipos; reactivarla devuelve a activo solo lo que desactivó la suspensión."""
     empresa = get_empresa_or_404(db, empresa_id)
     validate_cambio_estado(empresa.estado, datos.estado)
 
     if datos.estado == "suspendida":
-        queries.suspender_en_cascada(db, empresa_id)
+        queries.suspender_en_cascada(db, empresa_id, admin.id)
     elif datos.estado == "activa":
-        queries.reactivar_en_cascada(db, empresa_id)
+        queries.reactivar_en_cascada(db, empresa_id, admin.id)
     empresa.estado = datos.estado
     empresa.motivo_rechazo = datos.motivo_rechazo  # el schema lo deja en None si no es un rechazo
+    empresa.actualizado_por = admin.id
     db.commit()
     db.refresh(empresa)
     return _con_totales(db, empresa)

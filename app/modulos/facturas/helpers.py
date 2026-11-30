@@ -35,8 +35,8 @@ def calcular_linea(cantidad, precio_unitario, descuento_porcentaje, iva_porcenta
     return {"subtotal": subtotal, "valor_descuento": valor_descuento, "valor_iva": valor_iva, "total": total}
 
 
-def armar_detalles(lineas) -> list[OrdenDetalle]:
-    """Convierte las líneas recibidas (DetalleIn) en OrdenDetalle con sus valores calculados."""
+def armar_detalles(lineas, usuario_id: int) -> list[OrdenDetalle]:
+    """Convierte las líneas recibidas (DetalleIn) en OrdenDetalle con sus valores calculados y quién las creó."""
     detalles = []
     for numero, linea in enumerate(lineas, start=1):
         valores = calcular_linea(linea.cantidad, linea.precio_unitario, linea.descuento_porcentaje, linea.iva_porcentaje)
@@ -52,6 +52,8 @@ def armar_detalles(lineas) -> list[OrdenDetalle]:
             subtotal=valores["subtotal"],
             iva_valor=valores["valor_iva"],
             total=valores["total"],
+            creado_por=usuario_id,
+            actualizado_por=usuario_id,
         ))
     return detalles
 

@@ -10,6 +10,7 @@ MSG_NOMBRE_DUPLICADO = "Ya existe un rol con ese nombre"
 MSG_PERMISOS_NO_EXISTEN = "Uno o más permisos no existen"
 MSG_TIENE_USUARIOS = "No se puede eliminar: hay usuarios con este rol. Desactívelo o asigne otro rol a sus usuarios"
 MSG_ADMIN_NO_SE_DESACTIVA = "El rol admin no se puede desactivar"
+MSG_ADMIN_NO_SE_ELIMINA = "El rol admin no se puede eliminar"
 MSG_PROPIO_ROL = "No puede desactivar su propio rol"
 
 
@@ -34,6 +35,10 @@ def rol_base():
 
 def tiene_usuarios():
     return error_400(MSG_TIENE_USUARIOS)
+
+
+def admin_no_se_elimina():
+    return error_400(MSG_ADMIN_NO_SE_ELIMINA)
 
 
 def admin_no_se_desactiva():
@@ -96,6 +101,7 @@ DOC_422_ASIGNAR = respuesta_error(
     id_como_texto=f"permisos_ids: {MSG_NUMERO}",
 )
 DOC_400_ELIMINAR = respuesta_error(
-    "Hay usuarios que tienen este rol",
+    "Es el rol admin o hay usuarios que tienen este rol",
+    rol_admin=MSG_ADMIN_NO_SE_ELIMINA,
     con_usuarios=MSG_TIENE_USUARIOS,
 )
