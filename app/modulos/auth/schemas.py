@@ -50,7 +50,8 @@ class UserOut(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [{"id": 1, "nombre": "Administrador", "correo": "admin@entrega.com", "rol": "admin",
-                          "telefono": "3001234567", "direccion": "Calle 10 # 5-20", "empresa": None,
+                          "tipo_documento": "CC", "numero_documento": "1020304050", "telefono": "3001234567",
+                          "direccion": "Calle 10 # 5-20", "empresa": None,
                           "permisos": [{"id": 1, "nombre": "ver_facturas"}]}]
         }
     )
@@ -62,11 +63,15 @@ class UserOut(BaseModel):
         description="Nombre del rol como texto: `admin`, `bodeguero` o `cliente`.",
         examples=["admin"],
     )
+    tipo_documento: Optional[str] = Field(default=None, description="`CC`, `NIT`, `CE` o `PA`, o `null` si no tiene.",
+                                          examples=["CC"])
+    numero_documento: Optional[str] = Field(default=None, description="Número de documento, o `null` si no tiene.",
+                                            examples=["1020304050"])
     telefono: Optional[str] = Field(default=None, description="Teléfono del usuario, o `null` si no tiene.",
                                     examples=["3001234567"])
     direccion: Optional[str] = Field(default=None, description="Dirección del usuario, o `null` si no tiene.",
                                      examples=["Calle 10 # 5-20"])
-    empresa: Optional[EmpresaResumen] = Field(default=None, description="Empresa del usuario `{id, razon_social, estado}`, "
+    empresa: Optional[EmpresaResumen] = Field(default=None, description="Empresa del usuario `{id, razon_social, nit, estado}`, "
                                                                         "o `null` si no tiene (admin, clientes...).")
     permisos: List[PermisoResumen] = Field(default_factory=list,
                                            description="Permisos efectivos del usuario `{id, nombre}` (lista vacía si no tiene).")

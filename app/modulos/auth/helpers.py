@@ -44,6 +44,8 @@ def usuario_salida(usuario: Usuario) -> UserOut:
         nombre=usuario.nombre,
         correo=usuario.correo,
         rol=usuario.rol.nombre,
+        tipo_documento=usuario.tipo_documento,
+        numero_documento=usuario.numero_documento,
         telefono=usuario.telefono,
         direccion=usuario.direccion,
         empresa=EmpresaResumen.model_validate(usuario.empresa) if usuario.empresa else None,

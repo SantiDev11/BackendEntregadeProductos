@@ -89,6 +89,9 @@ class EmpresaResumen(BaseModel):
 
     id: int = Field(examples=[1])
     razon_social: str = Field(examples=["Distribuidora Andina S.A.S."])
+    # Se lee de nit_completo (con el dígito de verificación), igual que en GET /empresas
+    nit: Optional[str] = Field(default=None, validation_alias="nit_completo",
+                               description="NIT con su dígito de verificación.", examples=["900123456-1"])
     estado: str = Field(description="`pendiente`, `activa`, `rechazada` o `suspendida`.", examples=["activa"])
 
 

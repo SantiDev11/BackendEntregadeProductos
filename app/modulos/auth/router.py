@@ -115,8 +115,8 @@ Requiere `Authorization: Bearer <token>`.
 
 **Parámetros:** ninguno. El usuario se toma del token.
 
-**Devuelve:** `id`, `nombre`, `correo`, `rol` (como texto), `telefono` y `direccion` (o `null`),
-`empresa` (`{id, razon_social, estado}` o `null`) y `permisos` (`[{id, nombre}]`, sus permisos efectivos).
+**Devuelve:** `id`, `nombre`, `correo`, `rol` (como texto), `tipo_documento`, `numero_documento`, `telefono` y
+`direccion` (o `null`), `empresa` (`{id, razon_social, nit, estado}` o `null`; el `nit` va con su dígito de verificación) y `permisos` (`[{id, nombre}]`, sus permisos efectivos).
 Nunca incluye la contraseña.
 """,
     response_description="Datos del usuario autenticado, con sus permisos",
