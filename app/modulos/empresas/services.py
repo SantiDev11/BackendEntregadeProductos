@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.modulos.empresas import errors, queries
 from app.core.security import hash_password, verify_password
 from app.modulos.empresas.helpers import (cuenta_de_la_empresa, empresa_salida, get_empresa_or_404, get_empresa_visible,
-                                          validate_cambio_estado, validate_correo_libre, validate_se_puede_eliminar)
+                                          validar)
 from app.modulos.empresas.models import ESTADOS_EMPRESA, Empresa
 from app.modulos.empresas.schemas import (EmpresaContrasenaUpdate, EmpresaCreate, EmpresaEstadoUpdate, EmpresaOut, EmpresaPaginado,
                                           EmpresaUpdate, MensajeOut)
@@ -45,7 +45,7 @@ def actualizar(db: Session, empresa_id: int, datos: EmpresaUpdate, usuario: Usua
     quién hizo el cambio. No cambia el NIT, el estado ni la contraseña."""
     empresa = get_empresa_visible(db, empresa_id, usuario)
     cambios = datos.model_dump()  # nit, estado y motivo_rechazo no llegan aquí: el schema los rechaza
-    validate_correo_libre(db, cambios["correo"], empresa_id)
+    validar(db, correo=cambios["correo"], excluir_id=empresa_id)
 
     for campo, valor in cambios.items():
         setattr(empresa, campo, valor)
@@ -74,14 +74,14 @@ def eliminar(db: Session, empresa_id: int) -> None:
     """Elimina la empresa con todos sus usuarios, bodegas y tipos, si no tiene facturas."""
     empresa = get_empresa_or_404(db, empresa_id)
     queries.bloquear(db, empresa_id)  # desde aquí nadie le agrega usuarios, bodegas ni tipos
-    validate_se_puede_eliminar(db, empresa_id)
+    validar(db, eliminar_id=empresa_id)
     try:
         queries.eliminar(db, empresa)
         db.commit()
     except IntegrityError:
         # Algo que la revisión no vio (por ejemplo, una factura creada al mismo tiempo): la base no dejó borrar
         db.rollback()
-        validate_se_puede_eliminar(db, empresa_id)
+        validar(db, eliminar_id=empresa_id)
         raise errors.cambio_al_eliminar()
 
 
@@ -89,7 +89,7 @@ def cambiar_estado(db: Session, empresa_id: int, datos: EmpresaEstadoUpdate, adm
     """Aprueba, rechaza, suspende o reactiva una empresa. El motivo solo se guarda al rechazar.
     Suspenderla desactiva sus usuarios, bodegas y tipos; reactivarla devuelve a activo solo lo que desactivó la suspensión."""
     empresa = get_empresa_or_404(db, empresa_id)
-    validate_cambio_estado(empresa.estado, datos.estado)
+    validar(db, estado_actual=empresa.estado, estado_nuevo=datos.estado)
 
     if datos.estado == "suspendida":
         queries.suspender_en_cascada(db, empresa_id, admin.id)

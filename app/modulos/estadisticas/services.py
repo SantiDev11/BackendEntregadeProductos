@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.core.alcance import Alcance, alcance_de
 from app.modulos.estadisticas import queries
-from app.modulos.estadisticas.helpers import (Filtros, alertas, efectividad, filtros_validos, kpi, numero, pct, perfil_de,
-                                              periodo_pedido, porcentaje, serie_temporal)
+from app.modulos.estadisticas.helpers import (Filtros, alertas, efectividad, kpi, numero, pct, perfil_de, porcentaje,
+                                              serie_temporal, validar)
 from app.modulos.estadisticas.schemas import (AccionRequeridaOut, BodegueroRankingOut, ColaOperativaOut, DesgloseOut,
                                               EmpresaRankingOut, FiltrosDisponiblesOut, GobernanzaOut, IncidenciaOut, KpiOut,
                                               MetaTurnoOut, MotivoRechazoOut, MovimientoOut, OpcionOut, PeriodoOut, ProveedorOut,
@@ -24,10 +24,9 @@ def resumen(db: Session, usuario: Usuario, fecha_inicio: date | None, fecha_fin:
     """Panel según el rol, con la misma regla de dueño de GET /facturas (así los números cuadran con su listado):
     admin todas (o las de una empresa), empresa las suyas, cliente las suyas, bodeguero solo las que creó y los roles
     personalizados todas las de su alcance."""
-    inicio, fin = periodo_pedido(fecha_inicio, fecha_fin)
     alcance = alcance_de(usuario, pedidos.empresa_id)  # empresa_id solo cuenta aquí si ve todas las empresas
     perfil = perfil_de(alcance)
-    filtros = filtros_validos(db, alcance, perfil, pedidos)
+    filtros, inicio, fin = validar(db, alcance, perfil, pedidos, fecha_inicio, fecha_fin)
     condiciones = queries.condiciones_panel(alcance, perfil, filtros, inicio, fin)
     kpis, desglose, opciones, dashboard = PANELES[perfil](db, alcance, condiciones, filtros)
 

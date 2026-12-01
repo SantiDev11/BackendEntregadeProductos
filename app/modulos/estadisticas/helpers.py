@@ -46,9 +46,16 @@ def perfil_de(alcance: Alcance) -> str:
     return rol if rol in FILTROS else "bodeguero"
 
 
-def filtros_validos(db: Session, alcance: Alcance, perfil: str, f: Filtros) -> Filtros:
-    """Deja solo los filtros que el perfil puede usar. Lanza 422 si el estado no es válido y 403 si una empresa
-    pide una bodega que no es suya."""
+def validar(db: Session, alcance: Alcance, perfil: str, f: Filtros, fecha_inicio: date | None,
+            fecha_fin: date | None) -> tuple[Filtros, date, date]:
+    """El único validador de Estadísticas. Devuelve (filtros, inicio, fin):
+    - El periodo completo (ver periodo()). 422 si `fecha_fin` es anterior a `fecha_inicio`.
+    - Solo los filtros que el perfil puede usar. 422 si el estado no es válido y 403 si una empresa pide una bodega
+      que no es suya."""
+    inicio, fin = periodo(fecha_inicio, fecha_fin)
+    if fin < inicio:
+        raise errors.rango_invalido()
+
     f = replace(f, **{campo: None for campo in Filtros.__dataclass_fields__ if campo not in FILTROS[perfil]})
     if f.estado is not None:
         estado = f.estado.strip().lower()
@@ -59,18 +66,10 @@ def filtros_validos(db: Session, alcance: Alcance, perfil: str, f: Filtros) -> F
         bodega = queries.obtener_bodega(db, f.bodega_id)
         if bodega is None or not alcance.incluye(bodega):
             raise errors.bodega_de_otra_empresa()
-    return f
+    return f, inicio, fin
 
 
 # ===== PERIODO =====
-
-def periodo_pedido(fecha_inicio: date | None, fecha_fin: date | None) -> tuple[date, date]:
-    """El periodo completo. 422 si `fecha_fin` es anterior a `fecha_inicio`."""
-    inicio, fin = periodo(fecha_inicio, fecha_fin)
-    if fin < inicio:
-        raise errors.rango_invalido()
-    return inicio, fin
-
 
 def periodo(desde: date | None, hasta: date | None, hoy: date | None = None) -> tuple[date, date]:
     """Completa el rango de fechas:

@@ -1,21 +1,25 @@
 # Lógica de cada endpoint de Auth. El router solo recibe la petición y llama a estas funciones.
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.security import hash_password
 from app.core.jwt import (
     create_access_token,
     create_refresh_token,
     decode_refresh_token,
 )
-from app.modulos.auth.helpers import usuario_salida, validar_credenciales
+from app.modulos.auth.helpers import usuario_salida, validar
 from app.modulos.auth.schemas import (
     LoginRequest,
     LoginResponse,
+    MensajeOut,
+    PerfilContrasenaUpdate,
+    PerfilUpdate,
     RefreshRequest,
     RefreshResponse,
     UserOut,
 )
 from app.modulos.auth import errors
-from app.modulos.empresas.helpers import validate_empresa_activa
+from app.modulos.empresas import helpers as empresas
 from app.modulos.usuarios.models import Usuario
 
 
@@ -23,7 +27,7 @@ def login(datos: LoginRequest, db: Session) -> LoginResponse:
     """Valida el correo o el número de documento y la contraseña, y devuelve tokens JWT con los datos del usuario."""
     if not datos.usuario:
         raise errors.identificador_obligatorio()
-    usuario = validar_credenciales(db, datos.usuario, datos.contrasena)
+    usuario = validar(db, identificador=datos.usuario, contrasena=datos.contrasena)["usuario"]
     access = create_access_token(usuario.id, usuario.rol.nombre)
     refresh = create_refresh_token(usuario.id)
     return LoginResponse(access_token=access, refresh_token=refresh, user=usuario_salida(usuario))
@@ -32,7 +36,7 @@ def login(datos: LoginRequest, db: Session) -> LoginResponse:
 def login_docs(correo: str, contrasena: str, db: Session) -> dict:
     """Login del botón Authorize de /docs. Mismas reglas que POST /login, pero responde
     en el formato OAuth2 que espera Swagger: {"access_token", "token_type"}."""
-    usuario = validar_credenciales(db, correo, contrasena)
+    usuario = validar(db, identificador=correo, contrasena=contrasena)["usuario"]
     return {"access_token": create_access_token(usuario.id, usuario.rol.nombre), "token_type": "bearer"}
 
 
@@ -56,7 +60,7 @@ def refresh(datos: RefreshRequest, db: Session) -> RefreshResponse:
     )
     if usuario is None or not (usuario.estado or usuario.desactivado_por_empresa):
         raise errors.refresh_invalido()
-    validate_empresa_activa(usuario)  # 403 si su empresa dejó de estar activa (también si la suspensión lo desactivó)
+    empresas.validar(usuario=usuario)  # 403 si su empresa dejó de estar activa (también si la suspensión lo desactivó)
     if not usuario.estado:
         raise errors.refresh_invalido()
 
@@ -69,6 +73,26 @@ def refresh(datos: RefreshRequest, db: Session) -> RefreshResponse:
 def me(usuario: Usuario) -> UserOut:
     """Devuelve los datos del usuario dueño del token (sirve para recuperar la sesión)."""
     return usuario_salida(usuario)
+
+
+def actualizar_perfil(datos: PerfilUpdate, db: Session, usuario: Usuario) -> UserOut:
+    """Cambia el teléfono y la dirección del propio usuario. null o sin enviar: no se cambia; "": se borra (NULL)."""
+    cambios = datos.model_dump(exclude_none=True)  # rol, empresa, correo y documento ya los rechazó el schema
+    for campo, valor in cambios.items():
+        setattr(usuario, campo, valor or None)
+    usuario.actualizado_por = usuario.id
+    db.commit()
+    db.refresh(usuario)
+    return usuario_salida(usuario)
+
+
+def cambiar_contrasena(datos: PerfilContrasenaUpdate, db: Session, usuario: Usuario) -> MensajeOut:
+    """Cambia la contraseña propia, después de confirmar la actual (400 si no coincide)."""
+    validar(usuario=usuario, contrasena_actual=datos.contrasena_actual)
+    usuario.contrasena = hash_password(datos.contrasena_nueva)  # nunca en texto plano
+    usuario.actualizado_por = usuario.id
+    db.commit()
+    return MensajeOut(detail=errors.MSG_CLAVE_ACTUALIZADA)
 
 
 def solo_admin(usuario: Usuario) -> dict:

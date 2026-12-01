@@ -9,7 +9,7 @@ from app.core.security import hash_password
 from app.modulos.empresas.models import Empresa
 from app.modulos.empresas.schemas import EmpresaCreate
 from app.modulos.registro import errors
-from app.modulos.registro.helpers import rol_por_nombre, validate_repetidos
+from app.modulos.registro.helpers import rol_por_nombre, validar
 from app.modulos.registro.schemas import (EmpresaRegistrada, RegistroCliente, RegistroClienteOut, RegistroEmpresa,
                                           RegistroEmpresaOut, UsuarioRegistrado)
 from app.modulos.usuarios.models import Usuario
@@ -23,7 +23,7 @@ def registrar(datos: RegistroCliente | RegistroEmpresa, db: Session) -> Registro
 
 def guardar_todo_o_nada(db: Session, datos: RegistroCliente | EmpresaCreate, guardar: Callable):
     """Revisa los repetidos (400), guarda en una transacción y devuelve lo que devuelva `guardar`."""
-    validate_repetidos(db, datos)
+    validar(db, datos)
     try:
         respuesta = guardar()
         db.commit()
@@ -31,7 +31,7 @@ def guardar_todo_o_nada(db: Session, datos: RegistroCliente | EmpresaCreate, gua
     except IntegrityError:
         # Dos registros iguales al mismo tiempo: la base rechazó el segundo. Se responde el 400 que corresponde
         db.rollback()
-        validate_repetidos(db, datos)
+        validar(db, datos)
         raise
     except Exception:
         db.rollback()

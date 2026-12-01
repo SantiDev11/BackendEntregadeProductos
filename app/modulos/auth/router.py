@@ -7,11 +7,13 @@ from sqlalchemy.orm import Session
 
 from app.config.database import get_db
 from app.modulos.usuarios.models import Usuario
-from app.modulos.auth.schemas import LoginRequest, LoginResponse, RefreshRequest, RefreshResponse, UserOut
+from app.modulos.auth.schemas import (LoginRequest, LoginResponse, MensajeOut, PerfilContrasenaUpdate, PerfilUpdate,
+                                      RefreshRequest, RefreshResponse, UserOut)
 from app.core.deps import get_current_user, require_roles
 from app.core.docs import ERROR_401
 from app.modulos.auth import services
-from app.modulos.auth.errors import DOC_401_LOGIN, DOC_401_REFRESH, DOC_403_EMPRESA, DOC_422_LOGIN, DOC_422_REFRESH
+from app.modulos.auth.errors import (DOC_400_CONTRASENA, DOC_401_LOGIN, DOC_401_REFRESH, DOC_403_EMPRESA, DOC_422_CONTRASENA,
+                                     DOC_422_LOGIN, DOC_422_PERFIL, DOC_422_REFRESH)
 
 router = APIRouter(tags=["Auth"])
 
@@ -74,7 +76,7 @@ def login_docs(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
     description="""
 Recibe un `refresh_token` válido y devuelve un **nuevo** `access_token` y un **nuevo** `refresh_token` (rotación)
 sin pedir correo ni contraseña.
-
+ 
 **Quién puede usarlo:** cualquiera que tenga un refresh_token válido. Es público (no requiere `Authorization`).
 
 **Cuerpo:**
@@ -113,8 +115,8 @@ Requiere `Authorization: Bearer <token>`.
 
 **Parámetros:** ninguno. El usuario se toma del token.
 
-**Devuelve:** `id`, `nombre`, `correo`, `rol` (como texto), `empresa` (`{id, razon_social, estado}` o `null`)
-y `permisos` (`[{id, nombre}]`, sus permisos efectivos).
+**Devuelve:** `id`, `nombre`, `correo`, `rol` (como texto), `telefono` y `direccion` (o `null`),
+`empresa` (`{id, razon_social, estado}` o `null`) y `permisos` (`[{id, nombre}]`, sus permisos efectivos).
 Nunca incluye la contraseña.
 """,
     response_description="Datos del usuario autenticado, con sus permisos",
@@ -123,6 +125,62 @@ Nunca incluye la contraseña.
 def me(usuario: Usuario = Depends(get_current_user)):
     """Devuelve los datos del usuario dueño del token (sirve para recuperar la sesión)."""
     return services.me(usuario)
+
+
+@router.patch(
+    "/me",
+    response_model=UserOut,
+    summary="Actualizar mi perfil",
+    description="""
+Cambia el teléfono y la dirección del usuario dueño del token (vista "Mi perfil").
+
+**Quién puede usarlo:** cualquier usuario con sesión. Requiere `Authorization: Bearer <token>`. Solo cambia sus propios datos.
+
+**Cuerpo** (los dos son opcionales; `null` o sin enviar = no se cambia; `""` = se borra):
+- `telefono`: solo números, de 7 a 15 dígitos.
+- `direccion`: hasta 200 caracteres.
+
+**Reglas:**
+- Rol, empresa, correo y documento **no** se cambian aquí: si llegan `rol`, `rol_id`, `empresa`, `empresa_id`, `correo`,
+  `tipo_documento` o `numero_documento`, responde 422 `<campo>: no se puede cambiar desde Mi perfil`.
+- La contraseña se cambia con `PATCH /me/password`.
+
+**Devuelve:** 200 con el usuario actualizado, con la misma estructura de `GET /me`.
+""",
+    response_description="Usuario actualizado (igual que GET /me)",
+    responses={401: ERROR_401, 422: DOC_422_PERFIL},
+)
+def actualizar_perfil(datos: PerfilUpdate, usuario: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Cambia el teléfono y la dirección del propio usuario."""
+    return services.actualizar_perfil(datos, db, usuario)
+
+
+@router.patch(
+    "/me/password",
+    response_model=MensajeOut,
+    summary="Cambiar mi contraseña",
+    description="""
+Cambia la contraseña del usuario dueño del token.
+
+**Quién puede usarlo:** cualquier usuario con sesión. Requiere `Authorization: Bearer <token>`.
+
+**Cuerpo:**
+- `contrasena_actual` (**obligatorio**): la contraseña con la que entra hoy.
+- `contrasena_nueva` (**obligatorio**): de 8 a 72 caracteres.
+
+**Reglas:**
+- Si `contrasena_actual` no coincide con la guardada: 400 `La contraseña actual no es correcta`.
+- La sesión sigue abierta: los tokens actuales siguen sirviendo.
+
+**Devuelve:** 200 `{"detail": "Contraseña actualizada correctamente"}`.
+""",
+    response_description="Mensaje de confirmación",
+    responses={400: DOC_400_CONTRASENA, 401: ERROR_401, 422: DOC_422_CONTRASENA},
+)
+def cambiar_contrasena(datos: PerfilContrasenaUpdate, usuario: Usuario = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    """Cambia la contraseña propia, confirmando la actual."""
+    return services.cambiar_contrasena(datos, db, usuario)
 
 
 # TEMPORAL: borrar cuando haya CRUDs reales

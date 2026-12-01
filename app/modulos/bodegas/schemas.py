@@ -24,7 +24,7 @@ def _exigir_numero(valor):
 Entero = Annotated[int, BeforeValidator(_exigir_numero)]
 
 # empresa_id: el schema lo acepta como venga, porque solo se tiene en cuenta si quien lo envía es admin
-# (ahí lo valida validate_empresa_id); a los demás se les ignora, aunque llegue mal escrito
+# (ahí lo valida empresas.helpers.validar); a los demás se les ignora, aunque llegue mal escrito
 EmpresaIdDelBody = Annotated[Any, WithJsonSchema({"anyOf": [{"type": "integer"}, {"type": "null"}]})]
 
 

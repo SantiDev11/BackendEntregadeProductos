@@ -7,7 +7,6 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy.orm import Session
 
 from app.core.alcance import alcance_de
-from app.modulos.bodegas.models import Bodega
 from app.modulos.facturas import errors, queries
 from app.modulos.empresas.models import Empresa
 from app.modulos.facturas.emisor import EMISOR, PREFIJO_FACTURA, RESOLUCION, SOFTWARE
@@ -263,53 +262,58 @@ def cargar_factura(db: Session, factura_id: int) -> dict:
     return factura_salida(queries.obtener_completa(db, factura_id))
 
 
-def validar_cliente_de_la_factura(orden: Orden, usuario: Usuario) -> None:
-    """Solo el cliente de la factura puede aceptarla o rechazarla (ni siquiera el admin en su nombre)."""
-    if orden.cliente_id != usuario.id:
-        raise errors.solo_el_cliente()
+def validar(db: Session | None = None, *, orden: Orden | None = None, estados: tuple[str, ...] = (),
+            cliente_que_responde: Usuario | None = None, cliente_id: int | None = None, bodega_id: int | None = None,
+            usuario: Usuario | None = None, lineas=None, ya_estaban: set[int] = frozenset()) -> dict:
+    """El único validador de Facturas: revisa solo lo que se le envía y, si algo no se cumple, lanza el error.
+    Devuelve lo que encontró: {"cliente": ..., "bodega": ...} (solo lo que se revisó).
+    - orden + cliente_que_responde: solo el cliente de la factura puede aceptarla o rechazarla, ni siquiera el admin en
+      su nombre (403).
+    - orden + estados: 400 si la factura no está en alguno de esos estados.
+    - cliente_id: el adquiriente debe ser un usuario con rol cliente y activo (400).
+    - bodega_id (con usuario): la bodega debe existir, estar activa, ser de la empresa del usuario y, si factura un
+      bodeguero, ser suya (400).
+    - lineas: todos sus tipo_id deben existir y ser de la bodega de la factura (bodega_id o, si no llega, la de la
+      orden) o no tener bodega. Un tipo inactivo (por ejemplo, sin stock) no se puede agregar; si ya estaba en la
+      factura (ya_estaban), puede quedarse (400)."""
+    encontrado = {}
 
+    if orden is not None:
+        if cliente_que_responde is not None and orden.cliente_id != cliente_que_responde.id:
+            raise errors.solo_el_cliente()
+        if estados and orden.estado_orden not in estados:
+            raise errors.estado_invalido()
 
-def validar_estado(orden: Orden, *permitidos: str) -> None:
-    """Lanza 400 si la factura no está en alguno de los estados permitidos."""
-    if orden.estado_orden not in permitidos:
-        raise errors.estado_invalido()
+    if cliente_id is not None:
+        cliente = queries.cliente_activo(db, cliente_id)
+        if cliente is None:
+            raise errors.cliente_invalido()
+        encontrado["cliente"] = cliente
 
+    if bodega_id is not None:
+        bodega = queries.obtener_bodega(db, bodega_id)
+        if bodega is None or not bodega.estado or not alcance_de(usuario).incluye(bodega):
+            raise errors.bodega_invalida()
+        if usuario.rol.nombre == "bodeguero" and bodega.bodeguero_id != usuario.id:
+            raise errors.bodega_invalida()
+        encontrado["bodega"] = bodega
 
-def validate_cliente(db: Session, cliente_id: int) -> Usuario:
-    """El adquiriente debe ser un usuario con rol cliente y activo."""
-    cliente = queries.cliente_activo(db, cliente_id)
-    if cliente is None:
-        raise errors.cliente_invalido()
-    return cliente
+    ids = {linea.tipo_id for linea in lineas if linea.tipo_id is not None} if lineas is not None else set()
+    if ids:
+        bodega_de_las_lineas = bodega_id if bodega_id is not None else orden.bodega_id
+        tipos = queries.tipos_por_ids(db, ids)
+        if len(tipos) != len(ids):
+            raise errors.tipos_no_existen()
+        if any(t.bodega_id not in (None, bodega_de_las_lineas) for t in tipos):
+            raise errors.tipos_de_otra_bodega()
+        # Un tipo general (sin bodega) de una empresa solo sirve en las facturas de esa empresa
+        empresa_de_la_bodega = queries.obtener_bodega(db, bodega_de_las_lineas).empresa_id
+        if any(t.bodega_id is None and t.empresa_id not in (None, empresa_de_la_bodega) for t in tipos):
+            raise errors.tipos_de_otra_bodega()
+        if any(not t.estado and t.id not in ya_estaban for t in tipos):
+            raise errors.tipos_inactivos()
 
-
-def validate_bodega(db: Session, bodega_id: int, usuario: Usuario) -> Bodega:
-    """La bodega debe existir, estar activa, ser de la empresa del usuario y, si factura un bodeguero, ser suya."""
-    bodega = queries.obtener_bodega(db, bodega_id)
-    if bodega is None or not bodega.estado or not alcance_de(usuario).incluye(bodega):
-        raise errors.bodega_invalida()
-    if usuario.rol.nombre == "bodeguero" and bodega.bodeguero_id != usuario.id:
-        raise errors.bodega_invalida()
-    return bodega
-
-
-def validate_tipos(db: Session, lineas, bodega_id: int, ya_estaban: set[int] = frozenset()) -> None:
-    """Todos los tipo_id de las líneas deben existir y ser de la bodega de la factura (o no tener bodega).
-    Un tipo inactivo (por ejemplo, sin stock) no se puede agregar; si ya estaba en la factura, puede quedarse."""
-    ids = {linea.tipo_id for linea in lineas if linea.tipo_id is not None}
-    if not ids:
-        return
-    tipos = queries.tipos_por_ids(db, ids)
-    if len(tipos) != len(ids):
-        raise errors.tipos_no_existen()
-    if any(t.bodega_id not in (None, bodega_id) for t in tipos):
-        raise errors.tipos_de_otra_bodega()
-    # Un tipo general (sin bodega) de una empresa solo sirve en las facturas de esa empresa
-    empresa_de_la_bodega = queries.obtener_bodega(db, bodega_id).empresa_id
-    if any(t.bodega_id is None and t.empresa_id not in (None, empresa_de_la_bodega) for t in tipos):
-        raise errors.tipos_de_otra_bodega()
-    if any(not t.estado and t.id not in ya_estaban for t in tipos):
-        raise errors.tipos_inactivos()
+    return encontrado
 
 
 def sellar(orden: Orden) -> None:

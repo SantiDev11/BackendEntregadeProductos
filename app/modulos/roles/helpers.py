@@ -15,23 +15,24 @@ def get_rol_or_404(db: Session, rol_id: int) -> Rol:
     return rol
 
 
-def validate_puede_renombrar(rol: Rol, nombre: str, usuario: Usuario) -> None:
-    """Lanza 403 si quien no es admin intenta cambiarle el nombre a un rol base (admin, bodeguero, empresa, cliente).
-    El acceso del admin depende del nombre: podría renombrarlo y llamar "admin" a su propio rol."""
-    if rol.nombre in PLANTILLAS and nombre != rol.nombre and usuario.rol.nombre != "admin":
-        raise errors.rol_base()
+def validar(db: Session, *, nombre: str | None = None, rol: Rol | None = None, estado: bool | None = None,
+            usuario: Usuario | None = None) -> None:
+    """El único validador de Roles: revisa solo lo que se le envía y, si algo no se cumple, lanza el error.
+    `rol` es el rol que se edita (al crear no llega) y `usuario`, quien hace el cambio.
+    - nombre: 400 si ya existe otro rol con ese nombre (sin distinguir mayúsculas). Al editar, 403 si quien no es admin
+      intenta cambiarle el nombre a un rol base (admin, bodeguero, empresa, cliente): el acceso del admin depende del
+      nombre, y podría renombrarlo y llamar "admin" a su propio rol.
+    - estado (al editar): 400 si se intenta desactivar el rol admin, o el propio rol de quien hace el cambio (se quedaría
+      sin acceso). Los demás roles sí se pueden desactivar: dejan de asignarse y sus usuarios quedan inactivos hasta que
+      se reactive."""
+    if nombre is not None:
+        if rol is not None and rol.nombre in PLANTILLAS and nombre != rol.nombre and usuario.rol.nombre != "admin":
+            raise errors.rol_base()
+        if queries.existe_nombre(db, nombre, rol.id if rol is not None else None):
+            raise errors.nombre_duplicado()
 
-
-def validate_puede_desactivar(rol: Rol, estado: bool, usuario: Usuario) -> None:
-    """Lanza 400 si se intenta desactivar el rol admin, o el propio rol de quien hace el cambio (se quedaría sin acceso).
-    Los demás roles sí se pueden desactivar: dejan de asignarse y sus usuarios quedan inactivos hasta que se reactive."""
-    if estado is False and rol.nombre == "admin":
-        raise errors.admin_no_se_desactiva()
-    if estado is False and usuario.rol_id == rol.id:
-        raise errors.propio_rol()
-
-
-def validate_unique_rol_name(db: Session, nombre: str, excluir_id: int | None = None) -> None:
-    """Lanza 400 si ya existe otro rol con ese nombre (sin distinguir mayúsculas)."""
-    if queries.existe_nombre(db, nombre, excluir_id):
-        raise errors.nombre_duplicado()
+    if estado is False and rol is not None:
+        if rol.nombre == "admin":
+            raise errors.admin_no_se_desactiva()
+        if usuario.rol_id == rol.id:
+            raise errors.propio_rol()

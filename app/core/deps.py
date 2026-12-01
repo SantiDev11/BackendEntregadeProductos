@@ -4,7 +4,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session, joinedload
 
 from app.config.database import get_db
-from app.modulos.empresas.helpers import validate_empresa_activa
+from app.modulos.empresas import helpers as empresas
 from app.modulos.usuarios.models import Usuario
 from app.core.jwt import decode_access_token
 from app.core.permisos import NOMBRES as NOMBRES_PERMISOS
@@ -63,7 +63,7 @@ def get_current_user(
     if usuario is None or not (usuario.estado or usuario.desactivado_por_empresa):
         raise _no_autorizado("Token inválido o vencido")
 
-    validate_empresa_activa(usuario)
+    empresas.validar(usuario=usuario)
     if not usuario.estado:
         raise _no_autorizado("Token inválido o vencido")
     return usuario

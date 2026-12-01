@@ -2,7 +2,7 @@
 from sqlalchemy.orm import Session
 
 from app.modulos.permisos import errors, queries
-from app.modulos.permisos.helpers import get_permiso_or_404, validate_unique_permiso_name
+from app.modulos.permisos.helpers import get_permiso_or_404, validar
 from app.modulos.permisos.models import Permiso
 from app.modulos.permisos.schemas import PermisoCreate, PermisoUpdate, PermisoOut, PermisoPaginado
 from app.modulos.usuarios.models import Usuario
@@ -27,7 +27,7 @@ def obtener_permiso(permiso_id: int, db: Session, usuario: Usuario):
 
 def crear_permiso(datos: PermisoCreate, db: Session, usuario: Usuario):
     """Crea un permiso nuevo y registra quién lo creó."""
-    validate_unique_permiso_name(db, datos.nombre)
+    validar(db, nombre=datos.nombre)
     permiso = Permiso(**datos.model_dump(), creado_por=usuario.id, actualizado_por=usuario.id)
     db.add(permiso)
     db.commit()
@@ -41,8 +41,7 @@ def actualizar_permiso(datos: PermisoUpdate, permiso_id: int, db: Session, usuar
     permiso = get_permiso_or_404(db, permiso_id)
     cambios = datos.model_dump(exclude_none=True)
 
-    if "nombre" in cambios:
-        validate_unique_permiso_name(db, cambios["nombre"], excluir_id=permiso_id)
+    validar(db, nombre=cambios.get("nombre"), excluir_id=permiso_id)
 
     for campo, valor in cambios.items():
         setattr(permiso, campo, valor)

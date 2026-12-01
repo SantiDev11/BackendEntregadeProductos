@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.core.deps import get_current_user
 from app.core.errors import error_403
 from app.core.permisos import PLANTILLAS
-from app.modulos.empresas.helpers import validate_empresa_id
+from app.modulos.empresas import helpers as empresas
 from app.modulos.usuarios.models import Usuario
 
 
@@ -79,7 +79,7 @@ class Alcance:
         """Empresa con la que nace lo que crea el usuario: el admin (o un rol personalizado sin empresa) la indica en el body
         (422 si falta o no existe, 400 si no está activa); para los demás es la del token y el body se ignora."""
         if self.es_global:
-            return validate_empresa_id(db, empresa_id_body)
+            return empresas.validar(db, empresa_id_body=empresa_id_body)["empresa_id"]
         if self.es_empresa and self.usuario.empresa_id is None:
             raise error_403("No tiene permiso para esta acción")
         return self.usuario.empresa_id

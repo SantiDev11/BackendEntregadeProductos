@@ -6,9 +6,7 @@ from app.modulos.clientes.schemas import ClienteOpcion, ClientePaginado
 from app.modulos.facturas import errors, helpers, queries
 from app.modulos.empresas.models import Empresa
 from app.modulos.facturas.emisor import MONEDA
-from app.modulos.facturas.helpers import (ahora, cargar_factura, get_factura_or_404, numerar, sellar,
-                                          validar_cliente_de_la_factura, validar_estado, validate_bodega,
-                                          validate_cliente, validate_tipos)
+from app.modulos.facturas.helpers import ahora, cargar_factura, get_factura_or_404, numerar, sellar, validar
 from app.modulos.facturas.models import ESTADOS_ORDEN, Orden
 from app.modulos.facturas.pdf import generar_pdf
 from app.modulos.facturas.schemas import (FacturaCreate, FacturaPaginado, FacturaResumen, FacturaUpdate, FirmaIn,
@@ -53,9 +51,8 @@ def descargar_pdf(factura_id: int, db: Session, usuario: Usuario) -> tuple[str, 
 
 def crear_factura(datos: FacturaCreate, db: Session, usuario: Usuario):
     """Crea la factura en estado emitida, con su número, sus líneas, sus totales y su CUFE."""
-    cliente = validate_cliente(db, datos.cliente_id)
-    bodega = validate_bodega(db, datos.bodega_id, usuario)
-    validate_tipos(db, datos.detalle, datos.bodega_id)
+    encontrado = validar(db, cliente_id=datos.cliente_id, bodega_id=datos.bodega_id, usuario=usuario, lineas=datos.detalle)
+    cliente, bodega = encontrado["cliente"], encontrado["bodega"]
 
     orden = Orden(
         fecha_emision=ahora(),
@@ -86,14 +83,18 @@ def actualizar_factura(datos: FacturaUpdate, factura_id: int, db: Session, usuar
     """Edita una factura en estado emitida y recalcula totales y CUFE. Si pasa a la bodega de otra empresa (solo el admin
     puede), recibe el siguiente número de esa empresa."""
     orden = get_factura_or_404(db, factura_id, usuario)
-    validar_estado(orden, "emitida")
     cambios = datos.model_dump(exclude_none=True, exclude={"detalle"})
 
-    if "cliente_id" in cambios:
-        cliente = validate_cliente(db, cambios["cliente_id"])
-        orden.adquiriente_datos = helpers.datos_adquiriente(cliente)
-    if "bodega_id" in cambios:
-        cambios["empresa_id"] = validate_bodega(db, cambios["bodega_id"], usuario).empresa_id
+    # Las líneas se revisan contra la bodega en la que va a quedar la factura: las nuevas si llegan; si solo cambia la
+    # bodega, las actuales deben servir en la nueva
+    lineas = datos.detalle if datos.detalle is not None else (orden.detalles if "bodega_id" in cambios else None)
+    encontrado = validar(db, orden=orden, estados=("emitida",), cliente_id=cambios.get("cliente_id"),
+                         bodega_id=cambios.get("bodega_id"), usuario=usuario, lineas=lineas,
+                         ya_estaban={d.tipo_id for d in orden.detalles})
+    if "cliente" in encontrado:
+        orden.adquiriente_datos = helpers.datos_adquiriente(encontrado["cliente"])
+    if "bodega" in encontrado:
+        cambios["empresa_id"] = encontrado["bodega"].empresa_id
     cambia_empresa = cambios.get("empresa_id", orden.empresa_id) != orden.empresa_id
     if cambios.get("observaciones") == "":
         cambios["observaciones"] = None  # "" borra las observaciones
@@ -105,10 +106,7 @@ def actualizar_factura(datos: FacturaUpdate, factura_id: int, db: Session, usuar
         raise errors.fecha_vencimiento_obligatoria()
 
     if datos.detalle is not None:
-        validate_tipos(db, datos.detalle, orden.bodega_id, ya_estaban={d.tipo_id for d in orden.detalles})
         orden.detalles = helpers.armar_detalles(datos.detalle, usuario.id)  # reemplaza todas las líneas
-    elif "bodega_id" in cambios:
-        validate_tipos(db, orden.detalles, orden.bodega_id, ya_estaban={d.tipo_id for d in orden.detalles})  # si cambia la bodega, las líneas actuales deben servir
 
     if cambia_empresa:
         orden.emisor_datos = helpers.datos_emisor(db.get(Empresa, orden.empresa_id) if orden.empresa_id else None)
@@ -121,7 +119,7 @@ def actualizar_factura(datos: FacturaUpdate, factura_id: int, db: Session, usuar
 
 def entregar_factura(factura_id: int, db: Session, usuario: Usuario):
     orden = get_factura_or_404(db, factura_id, usuario)
-    validar_estado(orden, "emitida")
+    validar(orden=orden, estados=("emitida",))
     orden.estado_orden = "entregada"
     orden.fecha_entrega = ahora()
     orden.actualizado_por = usuario.id
@@ -131,8 +129,7 @@ def entregar_factura(factura_id: int, db: Session, usuario: Usuario):
 
 def aceptar_factura(datos: FirmaIn, factura_id: int, db: Session, usuario: Usuario):
     orden = get_factura_or_404(db, factura_id, usuario)
-    validar_cliente_de_la_factura(orden, usuario)
-    validar_estado(orden, "entregada")
+    validar(orden=orden, cliente_que_responde=usuario, estados=("entregada",))
     orden.estado_orden = "firmada"
     orden.firma = datos.firma
     orden.fecha_respuesta = ahora()
@@ -143,8 +140,7 @@ def aceptar_factura(datos: FirmaIn, factura_id: int, db: Session, usuario: Usuar
 
 def rechazar_factura(datos: RechazoIn, factura_id: int, db: Session, usuario: Usuario):
     orden = get_factura_or_404(db, factura_id, usuario)
-    validar_cliente_de_la_factura(orden, usuario)
-    validar_estado(orden, "entregada")
+    validar(orden=orden, cliente_que_responde=usuario, estados=("entregada",))
     orden.estado_orden = "rechazada"
     orden.motivo_rechazo = datos.motivo_rechazo
     orden.fecha_respuesta = ahora()
@@ -155,7 +151,7 @@ def rechazar_factura(datos: RechazoIn, factura_id: int, db: Session, usuario: Us
 
 def recibir_factura(factura_id: int, db: Session, usuario: Usuario):
     orden = get_factura_or_404(db, factura_id, usuario)
-    validar_estado(orden, "firmada")
+    validar(orden=orden, estados=("firmada",))
     orden.estado_orden = "recibida"
     orden.fecha_recepcion = ahora()
     orden.actualizado_por = usuario.id
@@ -165,6 +161,6 @@ def recibir_factura(factura_id: int, db: Session, usuario: Usuario):
 
 def eliminar_factura(factura_id: int, db: Session, usuario: Usuario):
     orden = get_factura_or_404(db, factura_id, usuario)
-    validar_estado(orden, "emitida")
+    validar(orden=orden, estados=("emitida",))
     db.delete(orden)  # las líneas se borran en cascada
     db.commit()

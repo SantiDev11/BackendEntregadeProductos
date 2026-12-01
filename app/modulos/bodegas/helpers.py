@@ -21,38 +21,35 @@ def get_bodega_or_404(db: Session, bodega_id: int, usuario: Usuario) -> Bodega:
     return bodega
 
 
-def validate_unique_bodega_name(db: Session, nombre: str, excluir_id: int | None = None) -> None:
-    """Lanza 400 si ya existe otra bodega con ese nombre (sin distinguir mayúsculas)."""
-    if queries.existe_nombre(db, nombre, excluir_id):
+def validar(db: Session, *, registro: Bodega | None = None, cambios: dict | None = None, nombre: str | None = None,
+            codigo: str | None = None, bodeguero_id: int | None = None, alcance: Alcance | None = None,
+            empresa_id: int | None = None, excluir_id: int | None = None, eliminar_id: int | None = None) -> None:
+    """El único validador de Bodegas: revisa solo lo que se le envía y, si algo no se cumple, lanza el error.
+    - registro + cambios: si llega estado, no deja activar una bodega de una empresa que no está activa (400). Activar o
+      desactivar a mano quita la marca de la suspensión: lo que alguien desactivó durante ella sigue inactivo al
+      reactivar la empresa.
+    - nombre / codigo: 400 si ya los tiene otra bodega (sin distinguir mayúsculas). excluir_id: la bodega que se edita.
+    - bodeguero_id (con alcance y empresa_id): 400 si no es un bodeguero que el usuario pueda asignar o si es de otra
+      empresa.
+    - eliminar_id: 400 si la bodega tiene facturas, porque las facturas la necesitan (evita el error 500 de clave
+      foránea). Sus tipos no impiden borrarla: pasan a generales de la empresa."""
+    if registro is not None and cambios is not None and "estado" in cambios:
+        if cambios["estado"] and registro.empresa is not None and registro.empresa.estado != "activa":
+            raise errors.empresa_no_activa(registro.empresa.estado)
+        cambios["desactivado_por_empresa"] = False
+
+    if nombre is not None and queries.existe_nombre(db, nombre, excluir_id):
         raise errors.nombre_duplicado()
 
-
-def validate_unique_bodega_codigo(db: Session, codigo: str, excluir_id: int | None = None) -> None:
-    """Lanza 400 si ya existe otra bodega con ese código (sin distinguir mayúsculas)."""
-    if queries.existe_codigo(db, codigo, excluir_id):
+    if codigo is not None and queries.existe_codigo(db, codigo, excluir_id):
         raise errors.codigo_duplicado()
 
+    if bodeguero_id is not None:
+        bodeguero = queries.obtener_bodeguero(db, bodeguero_id)
+        if bodeguero is None or not alcance.incluye(bodeguero):
+            raise errors.bodeguero_invalido()
+        if bodeguero.empresa_id != empresa_id:
+            raise errors.bodeguero_de_otra_empresa()
 
-def validate_bodeguero(db: Session, bodeguero_id: int, alcance: Alcance) -> Usuario:
-    """Devuelve el bodeguero; lanza 400 si el id no es de un bodeguero que el usuario pueda asignar."""
-    bodeguero = queries.obtener_bodeguero(db, bodeguero_id)
-    if bodeguero is None or not alcance.incluye(bodeguero):
-        raise errors.bodeguero_invalido()
-    return bodeguero
-
-
-def validate_se_puede_eliminar(db: Session, bodega_id: int) -> None:
-    """Lanza 400 si la bodega tiene facturas: las facturas la necesitan (evita el error 500 de clave foránea).
-    Sus tipos no impiden borrarla: pasan a generales de la empresa."""
-    if queries.tiene_facturas(db, bodega_id):
+    if eliminar_id is not None and queries.tiene_facturas(db, eliminar_id):
         raise errors.tiene_facturas()
-
-
-def validate_estado_segun_empresa(registro, cambios: dict) -> None:
-    """Si llega estado: no deja activar nada de una empresa que no está activa (400). Activar o desactivar a mano quita la
-    marca de la suspensión: lo que alguien desactivó durante ella sigue inactivo al reactivar la empresa."""
-    if "estado" not in cambios:
-        return
-    if cambios["estado"] and registro.empresa is not None and registro.empresa.estado != "activa":
-        raise errors.empresa_no_activa(registro.empresa.estado)
-    cambios["desactivado_por_empresa"] = False

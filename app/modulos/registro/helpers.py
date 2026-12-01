@@ -3,21 +3,22 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
-from app.modulos.empresas.helpers import validate_unique_nit
+from app.modulos.empresas import helpers as empresas
 from app.modulos.empresas.schemas import EmpresaCreate
 from app.modulos.registro.errors import MSG_TIPO
 from app.modulos.registro.schemas import RegistroCliente
 from app.modulos.roles.models import Rol
-from app.modulos.usuarios.helpers import validate_unique_usuario_documento, validate_unique_usuario_email
+from app.modulos.usuarios import helpers as usuarios
 
 
-def validate_repetidos(db: Session, datos: RegistroCliente | EmpresaCreate) -> None:
-    """Lanza 400 si el correo, el documento (cliente) o el NIT (empresa) ya están registrados."""
-    validate_unique_usuario_email(db, datos.correo)
+def validar(db: Session, datos: RegistroCliente | EmpresaCreate) -> None:
+    """El único validador del registro: lanza 400 si el correo, el documento (cliente) o el NIT (empresa) ya están
+    registrados. Usa los validadores de Usuarios y de Empresas."""
     if isinstance(datos, RegistroCliente):
-        validate_unique_usuario_documento(db, datos.numero_documento)
+        usuarios.validar(db, correo=datos.correo, numero_documento=datos.numero_documento)
     else:
-        validate_unique_nit(db, datos.nit.split("-")[0])
+        usuarios.validar(db, correo=datos.correo)
+        empresas.validar(db, nit=datos.nit.split("-")[0])
 
 
 def rol_por_nombre(db: Session, nombre: str) -> Rol:

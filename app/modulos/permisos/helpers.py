@@ -13,7 +13,8 @@ def get_permiso_or_404(db: Session, permiso_id: int) -> Permiso:
     return permiso
 
 
-def validate_unique_permiso_name(db: Session, nombre: str, excluir_id: int | None = None) -> None:
-    """Lanza 400 si ya existe otro permiso con ese nombre (sin distinguir mayúsculas)."""
-    if queries.existe_nombre(db, nombre, excluir_id):
+def validar(db: Session, *, nombre: str | None = None, excluir_id: int | None = None) -> None:
+    """El único validador de Permisos: revisa solo lo que se le envía y, si algo no se cumple, lanza el error.
+    - nombre: 400 si ya existe otro permiso con ese nombre (sin distinguir mayúsculas). excluir_id: el que se edita."""
+    if nombre is not None and queries.existe_nombre(db, nombre, excluir_id):
         raise errors.nombre_duplicado()

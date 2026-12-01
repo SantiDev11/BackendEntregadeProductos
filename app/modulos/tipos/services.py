@@ -3,10 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.alcance import Alcance, alcance_de
 from app.modulos.tipos import queries
-from app.modulos.tipos.helpers import (bodega_para_nuevo_tipo, bodegas_permitidas, get_tipo_or_404,
-                                       validate_estado_segun_empresa, validate_bodega_destino,
-                                       validate_bodega_existe, validate_se_puede_eliminar,
-                                       validate_unique_tipo_name)
+from app.modulos.tipos.helpers import bodega_para_nuevo_tipo, bodegas_permitidas, get_tipo_or_404, validar
 from app.modulos.tipos.models import Tipo
 from app.modulos.tipos.schemas import TipoCreate, TipoEstadoUpdate, TipoUpdate, TipoOut, TipoPaginado
 from app.modulos.usuarios.models import Usuario
@@ -34,8 +31,8 @@ def obtener_tipo(tipo_id: int, db: Session, usuario: Usuario):
 def crear_tipo(datos: TipoCreate, db: Session, usuario: Usuario):
     """Crea un tipo en la bodega que corresponde y registra quién lo creó."""
     bodega_id = bodega_para_nuevo_tipo(db, usuario, datos.bodega_id)
-    empresa_id = validate_bodega_existe(db, bodega_id).empresa_id if bodega_id is not None else None
-    validate_unique_tipo_name(db, datos.nombre, bodega_id, empresa_id)
+    bodega = validar(db, bodega_id=bodega_id, nombre=datos.nombre).get("bodega")
+    empresa_id = bodega.empresa_id if bodega is not None else None
 
     valores = datos.model_dump()
     valores["bodega_id"] = bodega_id
@@ -52,20 +49,17 @@ def actualizar_tipo(datos: TipoUpdate, tipo_id: int, db: Session, usuario: Usuar
     y registra quién hizo el cambio."""
     tipo = get_tipo_or_404(db, tipo_id, usuario)
     cambios = datos.model_dump(exclude_none=True)
-    validate_estado_segun_empresa(tipo, cambios)
 
     # Mover el tipo a otra bodega: el admin a cualquiera; la empresa a una de las suyas (así reasigna sus tipos generales).
     # Si lo envía otro usuario, se ignora
     if not alcance_de(usuario).ve_toda_la_empresa:
         cambios.pop("bodega_id", None)
-    elif "bodega_id" in cambios:
-        # el tipo siempre es de la empresa de su bodega
-        cambios["empresa_id"] = validate_bodega_destino(db, cambios["bodega_id"], usuario).empresa_id
 
     # El nombre se valida contra la bodega en la que va a quedar el tipo
-    if "nombre" in cambios or "bodega_id" in cambios:
-        validate_unique_tipo_name(db, cambios.get("nombre", tipo.nombre), cambios.get("bodega_id", tipo.bodega_id),
-                                  cambios.get("empresa_id", tipo.empresa_id), excluir_id=tipo_id)
+    encontrado = validar(db, registro=tipo, cambios=cambios, bodega_id=cambios.get("bodega_id"), usuario=usuario,
+                         nombre=cambios.get("nombre"), excluir_id=tipo_id)
+    if "bodega" in encontrado:
+        cambios["empresa_id"] = encontrado["bodega"].empresa_id  # el tipo siempre es de la empresa de su bodega
 
     for campo, valor in cambios.items():
         setattr(tipo, campo, valor)
@@ -85,7 +79,7 @@ def eliminar_tipo(tipo_id: int, db: Session, usuario: Usuario):
     """Elimina un tipo (si es de una de las bodegas del usuario, o si es admin). Responde 204 sin cuerpo."""
     tipo = get_tipo_or_404(db, tipo_id, usuario)
 
-    validate_se_puede_eliminar(db, tipo_id)
+    validar(db, eliminar_id=tipo_id)
 
     db.delete(tipo)
     db.commit()

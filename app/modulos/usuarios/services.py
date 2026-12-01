@@ -7,8 +7,7 @@ from app.modulos.roles.schemas import PermisoResumen
 from app.modulos.usuarios import errors, queries
 from app.modulos.usuarios.helpers import (empresa_al_cambiar_rol, empresa_para_nuevo_usuario, get_permiso_or_404,
                                           get_usuario_editable, get_usuario_or_404, rol_asignable, rol_para_nuevo_usuario,
-                                          validate_estado_segun_empresa,
-                                          vacios_a_none, validate_unique_usuario_documento, validate_unique_usuario_email)
+                                          vacios_a_none, validar)
 from app.modulos.usuarios.models import Usuario
 from app.modulos.usuarios.schemas import (UsuarioCreate, UsuarioEstadoUpdate, UsuarioUpdate, UsuarioOut, UsuarioPaginado, UsuarioPermisosOut,
                                           UsuarioPermisosUpdate)
@@ -38,11 +37,8 @@ def crear_usuario(datos: UsuarioCreate, db: Session, usuario: Usuario):
     alcance = alcance_de(usuario)
     rol = rol_para_nuevo_usuario(db, alcance, datos.rol_id)
     empresa_id = empresa_para_nuevo_usuario(db, alcance, rol, datos.empresa_id)
-    validate_unique_usuario_email(db, datos.correo)
-
     valores = vacios_a_none(datos.model_dump())  # "" se guarda como NULL
-    if valores.get("numero_documento"):
-        validate_unique_usuario_documento(db, valores["numero_documento"])
+    validar(db, correo=datos.correo, numero_documento=valores.get("numero_documento"))
 
     valores["correo"] = valores["correo"].lower()  # el correo siempre se guarda en minúsculas
     valores["contrasena"] = hash_password(valores["contrasena"])  # nunca se guarda en texto plano
@@ -68,13 +64,12 @@ def actualizar_usuario(datos: UsuarioUpdate, usuario_id: int, db: Session, usuar
     # El admin no puede desactivarse a sí mismo (se quedaría sin acceso)
     if usuario_id == usuario.id and cambios.get("estado") is False:
         raise errors.no_puede_desactivarse()
-    validate_estado_segun_empresa(editado, cambios)
-    if cambios.get("estado") is False:
-        queries.soltar_bodegas(db, usuario_id, usuario.id)  # sus bodegas quedan sin bodeguero (no se desactivan)
-
     if "correo" in cambios:
         cambios["correo"] = cambios["correo"].lower()  # el correo siempre se guarda en minúsculas
-        validate_unique_usuario_email(db, cambios["correo"], excluir_id=usuario_id)
+    validar(db, registro=editado, cambios=cambios, correo=cambios.get("correo"),
+            numero_documento=cambios.get("numero_documento"), excluir_id=usuario_id)
+    if cambios.get("estado") is False:
+        queries.soltar_bodegas(db, usuario_id, usuario.id)  # sus bodegas quedan sin bodeguero (no se desactivan)
 
     if "rol_id" in cambios:
         # Quien pertenece a una empresa no puede cambiarle el rol a su bodeguero
@@ -86,9 +81,6 @@ def actualizar_usuario(datos: UsuarioUpdate, usuario_id: int, db: Session, usuar
             cambios["empresa_id"] = empresa_al_cambiar_rol(db, alcance, editado, rol, datos.empresa_id)
             # Con otro rol ya no lo frena el anterior: deja de esperar su reactivación (sigue inactivo hasta que lo activen)
             cambios["desactivado_por_rol"] = False
-
-    if cambios.get("numero_documento"):
-        validate_unique_usuario_documento(db, cambios["numero_documento"], excluir_id=usuario_id)
 
     if "contrasena" in cambios:
         cambios["contrasena"] = hash_password(cambios["contrasena"])  # se guarda el nuevo hash

@@ -35,7 +35,7 @@ def get_usuario_editable(db: Session, usuario_id: int, actual: Usuario) -> Usuar
 
 def rol_asignable(db: Session, alcance: Alcance, rol_id: int) -> Rol:
     """El rol indicado: 400 si no existe o está inactivo, y 403 si solo lo puede dar el admin."""
-    rol = validate_rol_exists(db, rol_id)
+    rol = validar(db, rol_id=rol_id)["rol"]
     if not rol.estado:
         raise errors.rol_inactivo()
     if rol.nombre in ROLES_SOLO_ADMIN and not alcance.es_admin:
@@ -78,20 +78,6 @@ def empresa_para_nuevo_usuario(db: Session, alcance: Alcance, rol: Rol, empresa_
     return None
 
 
-def validate_unique_usuario_email(db: Session, correo: str, excluir_id: int | None = None) -> None:
-    """Lanza 400 si ya existe otro usuario con ese correo (sin distinguir mayúsculas)."""
-    if queries.existe_correo(db, correo, excluir_id):
-        raise errors.correo_duplicado()
-
-
-def validate_rol_exists(db: Session, rol_id: int) -> Rol:
-    """Lanza 400 si el rol indicado no existe; si existe, lo devuelve."""
-    rol = queries.obtener_rol(db, rol_id)
-    if rol is None:
-        raise errors.rol_no_existe()
-    return rol
-
-
 def get_permiso_or_404(db: Session, permiso_id: int) -> Permiso:
     """Devuelve el permiso o lanza 404 si no existe."""
     permiso = queries.obtener_permiso(db, permiso_id)
@@ -100,27 +86,43 @@ def get_permiso_or_404(db: Session, permiso_id: int) -> Permiso:
     return permiso
 
 
-def validate_unique_usuario_documento(db: Session, numero_documento: str, excluir_id: int | None = None) -> None:
-    """Lanza 400 si ya existe otro usuario con ese número de documento."""
-    if queries.existe_documento(db, numero_documento, excluir_id):
-        raise errors.documento_duplicado()
-
-
 def vacios_a_none(valores: dict) -> dict:
     """Convierte "" en None para guardar NULL (evita choques en los campos únicos como numero_documento)."""
     return {campo: (None if valor == "" else valor) for campo, valor in valores.items()}
 
 
-def validate_estado_segun_empresa(registro, cambios: dict) -> None:
-    """Si llega estado: no deja activar nada de una empresa que no está activa (400). Activar o desactivar a mano quita la
-    marca de la suspensión: lo que alguien desactivó durante ella sigue inactivo al reactivar la empresa."""
-    if "estado" not in cambios:
-        return
-    if cambios["estado"] and registro.empresa is not None and registro.empresa.estado != "activa":
-        raise errors.empresa_no_activa(registro.empresa.estado)
-    # Tampoco se activa a alguien cuyo rol está inactivo (si en la misma petición le cambian el rol, el nuevo ya se validó)
-    mismo_rol = cambios.get("rol_id", registro.rol_id) == registro.rol_id
-    if cambios["estado"] and mismo_rol and not registro.rol.estado:
-        raise errors.rol_inactivo_al_activar()
-    cambios["desactivado_por_empresa"] = False
-    cambios["desactivado_por_rol"] = False
+def validar(db: Session, *, registro: Usuario | None = None, cambios: dict | None = None, correo: str | None = None,
+            numero_documento: str | None = None, excluir_id: int | None = None, rol_id: int | None = None) -> dict:
+    """El único validador de Usuarios: revisa solo lo que se le envía y, si algo no se cumple, lanza el error.
+    Devuelve lo que encontró: {"rol": ...} cuando se revisa rol_id.
+    - registro + cambios: si llega estado, no deja activar a alguien de una empresa que no está activa (400) ni a
+      alguien cuyo rol está inactivo (400; si en la misma petición le cambian el rol, el nuevo se valida aparte).
+      Activar o desactivar a mano quita las marcas de la suspensión y del rol: lo que alguien desactivó durante ellas
+      sigue inactivo al reactivarlas.
+    - correo: 400 si ya lo tiene otro usuario (sin distinguir mayúsculas). excluir_id: el usuario que se edita.
+    - numero_documento: 400 si ya lo tiene otro usuario. excluir_id: el usuario que se edita.
+    - rol_id: 400 si el rol no existe."""
+    encontrado = {}
+
+    if registro is not None and cambios is not None and "estado" in cambios:
+        if cambios["estado"] and registro.empresa is not None and registro.empresa.estado != "activa":
+            raise errors.empresa_no_activa(registro.empresa.estado)
+        mismo_rol = cambios.get("rol_id", registro.rol_id) == registro.rol_id
+        if cambios["estado"] and mismo_rol and not registro.rol.estado:
+            raise errors.rol_inactivo_al_activar()
+        cambios["desactivado_por_empresa"] = False
+        cambios["desactivado_por_rol"] = False
+
+    if correo is not None and queries.existe_correo(db, correo, excluir_id):
+        raise errors.correo_duplicado()
+
+    if numero_documento and queries.existe_documento(db, numero_documento, excluir_id):
+        raise errors.documento_duplicado()
+
+    if rol_id is not None:
+        rol = queries.obtener_rol(db, rol_id)
+        if rol is None:
+            raise errors.rol_no_existe()
+        encontrado["rol"] = rol
+
+    return encontrado

@@ -2,8 +2,7 @@
 from sqlalchemy.orm import Session
 
 from app.modulos.roles import errors, queries
-from app.modulos.roles.helpers import (get_rol_or_404, validate_puede_desactivar, validate_puede_renombrar,
-                                      validate_unique_rol_name)
+from app.modulos.roles.helpers import get_rol_or_404, validar
 from app.modulos.roles.models import Rol
 from app.modulos.roles.schemas import RolCreate, RolEstadoUpdate, RolUpdate, RolPermisosUpdate, RolOut, RolPaginado
 from app.modulos.usuarios.models import Usuario
@@ -28,7 +27,7 @@ def obtener_rol(rol_id: int, db: Session, usuario: Usuario):
 
 def crear_rol(datos: RolCreate, db: Session, usuario: Usuario):
     """Crea un rol nuevo (sin permisos) y registra quién lo creó."""
-    validate_unique_rol_name(db, datos.nombre)
+    validar(db, nombre=datos.nombre)
     rol = Rol(**datos.model_dump(), creado_por=usuario.id, actualizado_por=usuario.id)
     db.add(rol)
     db.commit()
@@ -42,11 +41,8 @@ def actualizar_rol(datos: RolUpdate, rol_id: int, db: Session, usuario: Usuario)
     rol = get_rol_or_404(db, rol_id)
     cambios = datos.model_dump(exclude_none=True)
 
-    if "nombre" in cambios:
-        validate_puede_renombrar(rol, cambios["nombre"], usuario)
-        validate_unique_rol_name(db, cambios["nombre"], excluir_id=rol_id)
+    validar(db, rol=rol, nombre=cambios.get("nombre"), estado=cambios.get("estado"), usuario=usuario)
     if "estado" in cambios:
-        validate_puede_desactivar(rol, cambios["estado"], usuario)
         # Cascada reversible: desactivarlo desactiva a sus usuarios; reactivarlo devuelve solo a esos
         if cambios["estado"]:
             queries.reactivar_usuarios(db, rol_id, usuario.id)
