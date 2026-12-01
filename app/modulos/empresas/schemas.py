@@ -111,9 +111,9 @@ class EmpresaCreate(BaseModel):
 
 
 class EmpresaUpdate(BaseModel):
-    """Datos para editar una empresa (el admin cualquiera; el rol empresa solo la suya). Los 5 datos de contacto son
-    obligatorios; `contrasena` es opcional y cambia la de la cuenta de la empresa.
-    El NIT y el estado los controla el servidor: si llegan `nit`, `estado` o `motivo_rechazo`, responde 422."""
+    """Datos para editar una empresa (el admin cualquiera; el rol empresa solo la suya). Los 5 campos son obligatorios.
+    El NIT y el estado los controla el servidor: si llegan `nit`, `estado` o `motivo_rechazo`, responde 422.
+    La contraseña se cambia aparte, con PATCH /empresas/{id}/contrasena."""
     model_config = ConfigDict(json_schema_extra={"examples": [{
         "razon_social": "Distribuidora Andina S.A.S.", "representante": "Ana Torres", "correo": "contacto@andina.com",
         "telefono": "3109876543", "direccion": "Carrera 7 # 10-20"}]})
@@ -125,10 +125,6 @@ class EmpresaUpdate(BaseModel):
                            examples=["contacto@andina.com"])
     telefono: TelefonoObligatorio = Field(description="**Obligatorio.** Solo números, de 7 a 15 dígitos.", examples=["3109876543"])
     direccion: Texto200 = Field(description="**Obligatorio.** De 1 a 200 caracteres.", examples=["Carrera 7 # 10-20"])
-    contrasena: Optional[Contrasena] = Field(
-        default=None, description="Opcional. Nueva contraseña de la cuenta de la empresa, de 8 a 72 caracteres. "
-                                  "Si no se envía o llega en `null`, no se cambia. Nunca se devuelve.",
-        examples=["NuevaClave123*"])
 
     # No se editan aquí: si llegan (aunque sea en null), 422
     nit: SkipJsonSchema[Optional[Any]] = Field(default=None, exclude=True)
@@ -139,6 +135,22 @@ class EmpresaUpdate(BaseModel):
     @classmethod
     def _no_editable(cls, valor):
         raise PydanticCustomError("no_editable", MSG_NO_EDITABLE)
+
+
+class EmpresaContrasenaUpdate(BaseModel):
+    """Cambio de la contraseña de la cuenta de una empresa. El rol empresa debe enviar también la actual; el admin no."""
+    model_config = ConfigDict(json_schema_extra={"examples": [
+        {"contrasena_actual": "ClaveActual123*", "contrasena_nueva": "NuevaClave123*"},
+        {"contrasena_nueva": "NuevaClave123*"}]})
+
+    contrasena_actual: Optional[str] = Field(
+        default=None, description="**Obligatoria para el rol `empresa`:** su contraseña actual. Al admin no se le pide (se ignora).",
+        examples=["ClaveActual123*"])
+    contrasena_nueva: Contrasena = Field(description="**Obligatoria.** De 8 a 72 caracteres.", examples=["NuevaClave123*"])
+
+
+class MensajeOut(BaseModel):
+    detail: str = Field(examples=["Contraseña actualizada correctamente"])
 
 
 class EmpresaEstadoUpdate(BaseModel):

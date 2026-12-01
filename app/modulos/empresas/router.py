@@ -9,10 +9,11 @@ from app.config.database import get_db
 from app.core.deps import require_roles
 from app.core.docs import ERROR_401
 from app.modulos.empresas import services
-from app.modulos.empresas.errors import (DOC_400_ACTUALIZAR, DOC_400_CREAR, DOC_400_ELIMINAR, DOC_400_ESTADO, DOC_403, DOC_403_PROPIA,
+from app.modulos.empresas.errors import (DOC_400_ACTUALIZAR, DOC_400_CONTRASENA, DOC_422_CONTRASENA, DOC_400_CREAR, DOC_400_ELIMINAR, DOC_400_ESTADO, DOC_403, DOC_403_PROPIA,
                                          DOC_404, DOC_404_PROPIA,
                                          DOC_422_ACTUALIZAR, DOC_422_CREAR, DOC_422_ESTADO, DOC_422_ID, DOC_422_LISTAR)
-from app.modulos.empresas.schemas import EmpresaCreate, EmpresaEstadoUpdate, EmpresaOut, EmpresaPaginado, EmpresaUpdate
+from app.modulos.empresas.schemas import (EmpresaContrasenaUpdate, EmpresaCreate, EmpresaEstadoUpdate, EmpresaOut, EmpresaPaginado,
+                                          EmpresaUpdate, MensajeOut)
 from app.modulos.usuarios.models import Usuario
 
 solo_admin = require_roles("admin")
@@ -133,12 +134,6 @@ Los demás roles reciben 403. No hace falta ningún permiso. Requiere `Authoriza
 **Cuerpo (los 5 obligatorios):** `razon_social` (1 a 100), `representante` (1 a 100), `correo` (formato válido, hasta 100),
 `telefono` (solo números, 7 a 15) y `direccion` (1 a 200). Un campo que falta o llega vacío da 422 con el error de ese campo.
 
-**Contraseña (opcional):** `contrasena`, de 8 a 72 caracteres, cambia la contraseña con la que entra la cuenta de la empresa.
-Si no se envía o llega en `null`, no se cambia. La pueden cambiar el admin y la propia empresa:
-- Si edita el rol `empresa`, cambia la de **su propia cuenta**.
-- Si edita el `admin`, cambia la de la cuenta con rol `empresa` que se creó con la empresa (400 si no tiene ninguna).
-- Se guarda cifrada y nunca se devuelve. Los tokens ya emitidos siguen sirviendo hasta que vencen.
-
 **Reglas:**
 - `nit`, `estado` y `motivo_rechazo` los controla el servidor: si llegan en el cuerpo (aunque sea en `null`), **422**
   `nit: no se puede cambiar desde este formulario`. El estado se cambia con `PATCH /empresas/{id}/estado`.
@@ -146,6 +141,7 @@ Si no se envía o llega en `null`, no se cambia. La pueden cambiar el admin y la
   (400 `Ya existe un usuario con ese correo`).
 - El `correo` es el de contacto: **no** cambia el correo con el que entra su usuario. Tampoco cambia su nombre.
 - El rol `empresa` con otra empresa recibe 404. Si su empresa no está activa, su token ya da 403 antes de llegar aquí.
+- **No cambia la contraseña:** eso se hace con `PATCH /empresas/{id}/contrasena`.
 
 **Devuelve:** 200 con la empresa completa (los mismos campos del listado y de `GET /empresas/{id}`).
 """,
@@ -158,8 +154,49 @@ def actualizar_empresa(
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(admin_o_empresa),
 ):
-    """Edita los datos de contacto y, si llega, la contraseña de la cuenta (el rol empresa, solo en la suya)."""
+    """Edita razón social, representante, correo, teléfono y dirección (el rol empresa, solo en la suya)."""
     return services.actualizar(db, empresa_id, datos, usuario)
+
+
+# ===== CAMBIAR CONTRASEÑA (PATCH) =====
+
+@router.patch(
+    "/{empresa_id}/contrasena",
+    response_model=MensajeOut,
+    summary="Cambiar la contraseña de la cuenta de una empresa",
+    description="""
+Cambia la contraseña con la que entra la cuenta de una empresa (el usuario con rol `empresa`).
+
+**Quién puede usarlo:**
+- El rol `empresa`, **solo la suya** (vista "Mi empresa"). Otra empresa responde 404. Debe enviar su contraseña actual.
+- El `admin`, la de **cualquier** empresa (404 si no existe), sin enviar la actual.
+- Los demás roles reciben 403. No hace falta ningún permiso. Requiere `Authorization: Bearer <token>`.
+
+**Cuerpo:**
+- `contrasena_nueva` (**obligatoria**): de 8 a 72 caracteres.
+- `contrasena_actual`: **obligatoria para el rol `empresa`** (422 si falta; 400 `La contraseña actual no es correcta` si no coincide).
+  Al admin no se le pide: si la envía, se ignora.
+
+**Reglas:**
+- Si cambia el rol `empresa`, se actualiza su propia cuenta. Si cambia el admin, la cuenta con rol `empresa` que se creó con la
+  empresa (400 si no tiene ninguna).
+- Se guarda cifrada, nunca se devuelve y queda registrado quién la cambió (`actualizado_por`).
+- Los tokens ya emitidos siguen sirviendo hasta que vencen. La nueva contraseña aplica en el siguiente inicio de sesión.
+- No cambia los datos de la empresa: para eso está `PUT /empresas/{id}`.
+
+**Devuelve:** 200 `{"detail": "Contraseña actualizada correctamente"}`.
+""",
+    response_description="Mensaje de confirmación",
+    responses={400: DOC_400_CONTRASENA, 401: ERROR_401, 403: DOC_403_PROPIA, 404: DOC_404_PROPIA, 422: DOC_422_CONTRASENA},
+)
+def cambiar_contrasena_empresa(
+    datos: EmpresaContrasenaUpdate,
+    empresa_id: int = Path(description="Id de la empresa.", examples=[1]),
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(admin_o_empresa),
+):
+    """Cambia la contraseña de la cuenta de la empresa (el rol empresa, la suya y con la actual)."""
+    return services.cambiar_contrasena(db, empresa_id, datos, usuario)
 
 
 # ===== CAMBIAR ESTADO (PATCH) =====

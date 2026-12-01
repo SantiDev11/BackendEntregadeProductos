@@ -3,11 +3,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.modulos.empresas import errors, queries
-from app.core.security import hash_password
+from app.core.security import hash_password, verify_password
 from app.modulos.empresas.helpers import (cuenta_de_la_empresa, empresa_salida, get_empresa_or_404, get_empresa_visible,
                                           validate_cambio_estado, validate_correo_libre, validate_se_puede_eliminar)
 from app.modulos.empresas.models import ESTADOS_EMPRESA, Empresa
-from app.modulos.empresas.schemas import EmpresaCreate, EmpresaEstadoUpdate, EmpresaOut, EmpresaPaginado, EmpresaUpdate
+from app.modulos.empresas.schemas import (EmpresaContrasenaUpdate, EmpresaCreate, EmpresaEstadoUpdate, EmpresaOut, EmpresaPaginado,
+                                          EmpresaUpdate, MensajeOut)
 from app.modulos.registro.services import crear_empresa, guardar_todo_o_nada
 from app.modulos.usuarios.models import Usuario
 
@@ -40,22 +41,33 @@ def crear(db: Session, datos: EmpresaCreate, admin: Usuario) -> EmpresaOut:
 
 
 def actualizar(db: Session, empresa_id: int, datos: EmpresaUpdate, usuario: Usuario) -> EmpresaOut:
-    """Reemplaza razón social, representante, correo, teléfono y dirección (el rol empresa, solo en la suya) y, si llega,
-    la contraseña de la cuenta de la empresa. Registra quién hizo el cambio. No cambia el NIT ni el estado."""
+    """Reemplaza razón social, representante, correo, teléfono y dirección (el rol empresa, solo en la suya) y registra
+    quién hizo el cambio. No cambia el NIT, el estado ni la contraseña."""
     empresa = get_empresa_visible(db, empresa_id, usuario)
     cambios = datos.model_dump()  # nit, estado y motivo_rechazo no llegan aquí: el schema los rechaza
-    contrasena = cambios.pop("contrasena")
     validate_correo_libre(db, cambios["correo"], empresa_id)
 
-    if contrasena is not None:
-        cuenta = cuenta_de_la_empresa(db, empresa_id, usuario)
-        cuenta.contrasena = hash_password(contrasena)  # nunca en texto plano
-        cuenta.actualizado_por = usuario.id
     for campo, valor in cambios.items():
         setattr(empresa, campo, valor)
     empresa.actualizado_por = usuario.id
     db.commit()
     return _con_totales(db, empresa)
+
+
+def cambiar_contrasena(db: Session, empresa_id: int, datos: EmpresaContrasenaUpdate, usuario: Usuario) -> MensajeOut:
+    """Cambia la contraseña de la cuenta de la empresa. El rol empresa, solo la suya y con su contraseña actual;
+    el admin, la de cualquier empresa sin pedir la actual."""
+    get_empresa_visible(db, empresa_id, usuario)  # 404 si no existe o no es la suya
+    cuenta = cuenta_de_la_empresa(db, empresa_id, usuario)
+    if usuario.rol.nombre == "empresa":
+        if not datos.contrasena_actual:
+            raise errors.contrasena_actual_obligatoria()
+        if not verify_password(datos.contrasena_actual, cuenta.contrasena):
+            raise errors.contrasena_incorrecta()
+    cuenta.contrasena = hash_password(datos.contrasena_nueva)  # nunca en texto plano
+    cuenta.actualizado_por = usuario.id
+    db.commit()
+    return MensajeOut(detail=errors.MSG_CLAVE_ACTUALIZADA)
 
 
 def eliminar(db: Session, empresa_id: int) -> None:
