@@ -40,6 +40,9 @@ CATALOGO = [
     ("permisos_delete", "Eliminar permisos"),
     # Estadísticas (1)
     ("estadisticas_view", "Ver estadísticas"),
+    # Mi empresa (2): la cuenta con rol empresa ve y edita los datos y la contraseña de su propia empresa
+    ("mi_empresa_view", "Ver los datos de su empresa"),
+    ("mi_empresa_edit", "Editar los datos y la contraseña de su empresa"),
 ]
 
 NOMBRES = {nombre for nombre, _ in CATALOGO}
@@ -49,14 +52,15 @@ NOMBRES = {nombre for nombre, _ in CATALOGO}
 _FACTURAS_GESTION = ["facturas_view", "facturas_create", "facturas_edit", "facturas_delete",
                      "facturas_entregar", "facturas_recibir", "facturas_pdf"]
 PLANTILLAS = {
-    "admin": [n for n, _ in CATALOGO if n not in ("facturas_aceptar", "facturas_rechazar")],  # 28
+    # El admin no lleva los de cliente ni los de "Mi empresa" (igual llega a todas las empresas: el rol admin siempre pasa)
+    "admin": [n for n, _ in CATALOGO if n not in ("facturas_aceptar", "facturas_rechazar", "mi_empresa_view", "mi_empresa_edit")],  # 28
     "bodeguero": ["tipos_view", "tipos_create", "tipos_edit", "tipos_delete",
                   "bodegas_view", "bodegas_create", "bodegas_edit", "bodegas_delete"] + _FACTURAS_GESTION
                  + ["estadisticas_view"],  # 16
     "empresa": ["tipos_view", "tipos_create", "tipos_edit", "tipos_delete",
                 "bodegas_view", "bodegas_create", "bodegas_edit", "bodegas_delete",
                 "usuarios_view", "usuarios_create", "usuarios_edit", "usuarios_delete"] + _FACTURAS_GESTION
-               + ["estadisticas_view"],  # 20
+               + ["estadisticas_view", "mi_empresa_view", "mi_empresa_edit"],  # 22
     "cliente": ["facturas_view", "facturas_aceptar", "facturas_rechazar", "facturas_pdf", "estadisticas_view"],  # 5
 }
 

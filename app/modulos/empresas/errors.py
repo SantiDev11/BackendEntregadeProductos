@@ -106,7 +106,8 @@ def empresa_no_activa(estado: str, motivo: str | None):
 # ===== EJEMPLOS DE ERROR PARA /docs =====
 
 DOC_403 = respuesta_error("No es admin", sin_permiso="No tiene permiso para esta acción")
-DOC_403_PROPIA = respuesta_error("No es admin ni empresa", sin_permiso="No tiene permiso para esta acción")
+DOC_403_PROPIA = respuesta_error("No es admin ni empresa, o la empresa no tiene el permiso de Mi empresa",
+                                 sin_permiso="No tiene permiso para esta acción")
 DOC_404_PROPIA = respuesta_error("No existe, o el rol empresa pide una que no es la suya", no_existe=MSG_NO_ENCONTRADA)
 DOC_404 = respuesta_error("No existe una empresa con ese id", no_existe=MSG_NO_ENCONTRADA)
 DOC_400_ESTADO = respuesta_error("El cambio de estado no está permitido", cambio="No se puede pasar de activa a rechazada")

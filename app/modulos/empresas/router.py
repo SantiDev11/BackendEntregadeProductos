@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Path, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.config.database import get_db
-from app.core.deps import require_roles
+from app.core.deps import require_permiso, require_roles
 from app.core.docs import ERROR_401
 from app.modulos.empresas import services
 from app.modulos.empresas.errors import (DOC_400_ACTUALIZAR, DOC_400_CONTRASENA, DOC_422_CONTRASENA, DOC_400_CREAR, DOC_400_ELIMINAR, DOC_400_ESTADO, DOC_403, DOC_403_PROPIA,
@@ -18,6 +18,9 @@ from app.modulos.usuarios.models import Usuario
 
 solo_admin = require_roles("admin")
 admin_o_empresa = require_roles("admin", "empresa")  # el rol empresa, solo sobre la suya (lo revisa el servicio)
+# Lo que exige "Mi empresa" a la cuenta con rol empresa (el admin siempre pasa)
+puede_ver_mi_empresa = require_permiso("mi_empresa_view")
+puede_editar_mi_empresa = require_permiso("mi_empresa_edit")
 
 router = APIRouter(
     prefix="/empresas",
@@ -67,8 +70,8 @@ def listar_empresas(
     description="""
 Devuelve una empresa por su id, con sus totales de bodegueros, bodegas y facturas (los mismos campos del listado).
 
-**Quién puede usarlo:** el rol `admin`, cualquier empresa; el rol `empresa`, **solo la suya** (la de su token).
-Los demás roles reciben 403. Requiere `Authorization: Bearer <token>`.
+**Quién puede usarlo:** el rol `admin`, cualquier empresa; el rol `empresa`, **solo la suya** (la de su token) y con el
+permiso `mi_empresa_view`. Los demás roles reciben 403. Requiere `Authorization: Bearer <token>`.
 
 **Devuelve:** la empresa. 404 si no existe o si el rol `empresa` pide una que no es la suya (no se revela que existe).
 """,
@@ -78,7 +81,7 @@ Los demás roles reciben 403. Requiere `Authorization: Bearer <token>`.
 def obtener_empresa(
     empresa_id: int = Path(description="Id de la empresa.", examples=[1]),
     db: Session = Depends(get_db),
-    usuario: Usuario = Depends(admin_o_empresa),
+    usuario: Usuario = Depends(puede_ver_mi_empresa),
 ):
     """Devuelve una empresa por su id (el rol empresa, solo la suya)."""
     return services.obtener(db, empresa_id, usuario)
@@ -128,8 +131,8 @@ def crear_empresa(
     description="""
 Edita los datos de una empresa.
 
-**Quién puede usarlo:** el rol `admin`, cualquier empresa; el rol `empresa`, **solo la suya** (vista "Mi empresa").
-Los demás roles reciben 403. No hace falta ningún permiso. Requiere `Authorization: Bearer <token>`.
+**Quién puede usarlo:** el rol `admin`, cualquier empresa; el rol `empresa`, **solo la suya** (vista "Mi empresa") y con el
+permiso `mi_empresa_edit`. Los demás roles reciben 403. Requiere `Authorization: Bearer <token>`.
 
 **Cuerpo (los 5 obligatorios):** `razon_social` (1 a 100), `representante` (1 a 100), `correo` (formato válido, hasta 100),
 `telefono` (solo números, 7 a 15) y `direccion` (1 a 200). Un campo que falta o llega vacío da 422 con el error de ese campo.
@@ -152,7 +155,7 @@ def actualizar_empresa(
     datos: EmpresaUpdate,
     empresa_id: int = Path(description="Id de la empresa a editar.", examples=[1]),
     db: Session = Depends(get_db),
-    usuario: Usuario = Depends(admin_o_empresa),
+    usuario: Usuario = Depends(puede_editar_mi_empresa),
 ):
     """Edita razón social, representante, correo, teléfono y dirección (el rol empresa, solo en la suya)."""
     return services.actualizar(db, empresa_id, datos, usuario)
@@ -168,9 +171,10 @@ def actualizar_empresa(
 Cambia la contraseña con la que entra la cuenta de una empresa (el usuario con rol `empresa`).
 
 **Quién puede usarlo:**
-- El rol `empresa`, **solo la suya** (vista "Mi empresa"). Otra empresa responde 404. Debe enviar su contraseña actual.
+- El rol `empresa`, **solo la suya** (vista "Mi empresa") y con el permiso `mi_empresa_edit`. Otra empresa responde 404.
+  Debe enviar su contraseña actual.
 - El `admin`, la de **cualquier** empresa (404 si no existe), sin enviar la actual.
-- Los demás roles reciben 403. No hace falta ningún permiso. Requiere `Authorization: Bearer <token>`.
+- Los demás roles reciben 403. Requiere `Authorization: Bearer <token>`.
 
 **Cuerpo:**
 - `contrasena_nueva` (**obligatoria**): de 8 a 72 caracteres.
@@ -193,7 +197,7 @@ def cambiar_contrasena_empresa(
     datos: EmpresaContrasenaUpdate,
     empresa_id: int = Path(description="Id de la empresa.", examples=[1]),
     db: Session = Depends(get_db),
-    usuario: Usuario = Depends(admin_o_empresa),
+    usuario: Usuario = Depends(puede_editar_mi_empresa),
 ):
     """Cambia la contraseña de la cuenta de la empresa (el rol empresa, la suya y con la actual)."""
     return services.cambiar_contrasena(db, empresa_id, datos, usuario)

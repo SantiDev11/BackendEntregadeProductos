@@ -51,7 +51,7 @@ Hecho con **FastAPI + SQLAlchemy + MySQL**. Lo consume un frontend en Vue.
    | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` (opcional: días que dura el refresh token) |
 
 4. **Datos iniciales (seed):**
-   - Crea las tablas, los roles, el catálogo de 30 permisos y los usuarios de prueba.
+   - Crea las tablas, los roles, el catálogo de 32 permisos y los usuarios de prueba.
    - Se puede correr varias veces: lo que ya existe no se duplica.
 
    ```powershell
@@ -224,6 +224,8 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 
 ### Empresas: ver y editar la propia
 - `GET /empresas/{id}` y `PUT /empresas/{id}`: el admin, cualquier empresa; el rol `empresa`, solo la suya (otra responde 404).
+- El rol `empresa` necesita `mi_empresa_view` para verla y `mi_empresa_edit` para editarla o cambiar su contraseña (vienen en su
+  plantilla). El admin no los necesita.
 - El `PUT` exige `razon_social`, `representante`, `correo`, `telefono` y `direccion`. Si llegan `nit`, `estado` o `motivo_rechazo`, responde 422.
 - La contraseña se cambia con `PATCH /empresas/{id}/contrasena` (`contrasena_nueva`, de 8 a 72). El rol `empresa`, solo la suya
   y enviando también `contrasena_actual` (400 si no coincide); el admin, la de cualquier empresa sin la actual.
@@ -265,4 +267,5 @@ python migraciones\009_emisor_por_empresa.py           # opcional: solo muestra 
 Get-Content migraciones\010_desactivado_por_empresa.sql | mysql -u root entrega_productos
 Get-Content migraciones\011_desactivado_por_rol.sql | mysql -u root entrega_productos
 Get-Content migraciones\012_auditoria_empresas.sql | mysql -u root entrega_productos
+python migraciones\013_permisos_mi_empresa.py
 ```
