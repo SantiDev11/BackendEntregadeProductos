@@ -10,6 +10,12 @@ from app.modulos.tipos.models import Tipo
 from app.modulos.usuarios.models import Usuario
 
 
+def cuenta_principal(db: Session, empresa_id: int) -> Usuario | None:
+    """La cuenta con rol empresa de esa empresa: la que se creó con ella (la de menor id), o None si no tiene."""
+    return (db.query(Usuario).join(Rol, Usuario.rol_id == Rol.id)
+            .filter(Rol.nombre == "empresa", Usuario.empresa_id == empresa_id).order_by(Usuario.id).first())
+
+
 def existe_correo(db: Session, correo: str, excluir_id: int) -> bool:
     """True si otra empresa ya tiene ese correo de contacto (sin distinguir mayúsculas)."""
     return db.query(Empresa.id).filter(func.lower(Empresa.correo) == correo.lower(), Empresa.id != excluir_id).first() is not None

@@ -133,6 +133,12 @@ Los demás roles reciben 403. No hace falta ningún permiso. Requiere `Authoriza
 **Cuerpo (los 5 obligatorios):** `razon_social` (1 a 100), `representante` (1 a 100), `correo` (formato válido, hasta 100),
 `telefono` (solo números, 7 a 15) y `direccion` (1 a 200). Un campo que falta o llega vacío da 422 con el error de ese campo.
 
+**Contraseña (opcional):** `contrasena`, de 8 a 72 caracteres, cambia la contraseña con la que entra la cuenta de la empresa.
+Si no se envía o llega en `null`, no se cambia. La pueden cambiar el admin y la propia empresa:
+- Si edita el rol `empresa`, cambia la de **su propia cuenta**.
+- Si edita el `admin`, cambia la de la cuenta con rol `empresa` que se creó con la empresa (400 si no tiene ninguna).
+- Se guarda cifrada y nunca se devuelve. Los tokens ya emitidos siguen sirviendo hasta que vencen.
+
 **Reglas:**
 - `nit`, `estado` y `motivo_rechazo` los controla el servidor: si llegan en el cuerpo (aunque sea en `null`), **422**
   `nit: no se puede cambiar desde este formulario`. El estado se cambia con `PATCH /empresas/{id}/estado`.
@@ -152,7 +158,7 @@ def actualizar_empresa(
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(admin_o_empresa),
 ):
-    """Edita razón social, representante, correo, teléfono y dirección (el rol empresa, solo en la suya)."""
+    """Edita los datos de contacto y, si llega, la contraseña de la cuenta (el rol empresa, solo en la suya)."""
     return services.actualizar(db, empresa_id, datos, usuario)
 
 

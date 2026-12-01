@@ -14,6 +14,7 @@ MSG_FILTRO_ESTADO = "debe ser pendiente, activa, rechazada o suspendida"
 MSG_NIT_DUPLICADO = "Ya existe una empresa con ese NIT"
 MSG_CORREO_DUPLICADO = "Ya existe una empresa con ese correo"
 MSG_CORREO_DE_USUARIO = "Ya existe un usuario con ese correo"
+MSG_SIN_CUENTA = "La empresa no tiene una cuenta a la que cambiarle la contraseña"
 MSG_PENDIENTE = "Su empresa está pendiente de aprobación"
 MSG_RECHAZADA = "Su empresa fue rechazada"
 MSG_SUSPENDIDA = "Su empresa está suspendida"
@@ -48,6 +49,10 @@ def correo_duplicado():
 
 def correo_de_usuario():
     return error_400(MSG_CORREO_DE_USUARIO)
+
+
+def sin_cuenta():
+    return error_400(MSG_SIN_CUENTA)
 
 
 def cambio_al_eliminar():
@@ -96,8 +101,9 @@ DOC_404 = respuesta_error("No existe una empresa con ese id", no_existe=MSG_NO_E
 DOC_400_ESTADO = respuesta_error("El cambio de estado no está permitido", cambio="No se puede pasar de activa a rechazada")
 DOC_400_CREAR = respuesta_error("El correo o el NIT ya están registrados", correo="Ya existe un usuario con ese correo",
                                 nit=MSG_NIT_DUPLICADO)
-DOC_400_ACTUALIZAR = respuesta_error("El correo ya lo tiene otra empresa o un usuario de otra empresa",
-                                     correo_empresa=MSG_CORREO_DUPLICADO, correo_usuario=MSG_CORREO_DE_USUARIO)
+DOC_400_ACTUALIZAR = respuesta_error("El correo ya lo tiene otra empresa o un usuario de otra empresa, o la empresa no tiene cuenta",
+                                     correo_empresa=MSG_CORREO_DUPLICADO, correo_usuario=MSG_CORREO_DE_USUARIO,
+                                     sin_cuenta=MSG_SIN_CUENTA)
 DOC_400_ELIMINAR = respuesta_error(
     "La empresa tiene facturas, o uno de sus usuarios está a cargo de una bodega de otra empresa",
     con_facturas="No se puede eliminar: la empresa tiene facturas. Puede suspenderla",
@@ -118,6 +124,7 @@ DOC_422_CREAR = respuesta_error("El cuerpo no cumple las validaciones", faltante
 DOC_422_ACTUALIZAR = respuesta_error("El id o el cuerpo no cumplen las validaciones",
                                      id_invalido="empresa_id: tiene un formato inválido", faltante="telefono: es obligatorio",
                                      nit_no_editable=f"nit: {MSG_NO_EDITABLE}", estado_no_editable=f"estado: {MSG_NO_EDITABLE}",
+                                     contrasena_corta="contrasena: es demasiado corto",
                                      **{k: v for k, v in _EJEMPLOS_422.items() if k != "nit_invalido"})
 DOC_422_LISTAR = respuesta_error(
     "Algún parámetro de la consulta no es válido",

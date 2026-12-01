@@ -34,6 +34,17 @@ def get_empresa_visible(db: Session, empresa_id: int, usuario: Usuario) -> Empre
     return get_empresa_or_404(db, empresa_id)
 
 
+def cuenta_de_la_empresa(db: Session, empresa_id: int, usuario: Usuario) -> Usuario:
+    """La cuenta a la que se le cambia la contraseña: la propia si quien edita es el rol empresa; si es el admin, la cuenta
+    con rol empresa que se creó con ella. 400 si la empresa no tiene ninguna."""
+    if usuario.rol.nombre == "empresa":
+        return usuario
+    cuenta = queries.cuenta_principal(db, empresa_id)
+    if cuenta is None:
+        raise errors.sin_cuenta()
+    return cuenta
+
+
 def validate_correo_libre(db: Session, correo: str, empresa_id: int) -> None:
     """Lanza 400 si el correo ya lo tiene otra empresa o un usuario que no es de esta empresa."""
     if queries.existe_correo(db, correo, empresa_id):

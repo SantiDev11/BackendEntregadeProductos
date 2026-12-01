@@ -3,8 +3,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.modulos.empresas import errors, queries
-from app.modulos.empresas.helpers import (empresa_salida, get_empresa_or_404, get_empresa_visible, validate_cambio_estado,
-                                          validate_correo_libre, validate_se_puede_eliminar)
+from app.core.security import hash_password
+from app.modulos.empresas.helpers import (cuenta_de_la_empresa, empresa_salida, get_empresa_or_404, get_empresa_visible,
+                                          validate_cambio_estado, validate_correo_libre, validate_se_puede_eliminar)
 from app.modulos.empresas.models import ESTADOS_EMPRESA, Empresa
 from app.modulos.empresas.schemas import EmpresaCreate, EmpresaEstadoUpdate, EmpresaOut, EmpresaPaginado, EmpresaUpdate
 from app.modulos.registro.services import crear_empresa, guardar_todo_o_nada
@@ -39,12 +40,17 @@ def crear(db: Session, datos: EmpresaCreate, admin: Usuario) -> EmpresaOut:
 
 
 def actualizar(db: Session, empresa_id: int, datos: EmpresaUpdate, usuario: Usuario) -> EmpresaOut:
-    """Reemplaza razón social, representante, correo, teléfono y dirección (el rol empresa, solo en la suya) y registra
-    quién hizo el cambio. No cambia el NIT, el estado ni su usuario."""
+    """Reemplaza razón social, representante, correo, teléfono y dirección (el rol empresa, solo en la suya) y, si llega,
+    la contraseña de la cuenta de la empresa. Registra quién hizo el cambio. No cambia el NIT ni el estado."""
     empresa = get_empresa_visible(db, empresa_id, usuario)
     cambios = datos.model_dump()  # nit, estado y motivo_rechazo no llegan aquí: el schema los rechaza
+    contrasena = cambios.pop("contrasena")
     validate_correo_libre(db, cambios["correo"], empresa_id)
 
+    if contrasena is not None:
+        cuenta = cuenta_de_la_empresa(db, empresa_id, usuario)
+        cuenta.contrasena = hash_password(contrasena)  # nunca en texto plano
+        cuenta.actualizado_por = usuario.id
     for campo, valor in cambios.items():
         setattr(empresa, campo, valor)
     empresa.actualizado_por = usuario.id

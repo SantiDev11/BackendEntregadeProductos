@@ -225,6 +225,8 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 ### Empresas: ver y editar la propia
 - `GET /empresas/{id}` y `PUT /empresas/{id}`: el admin, cualquier empresa; el rol `empresa`, solo la suya (otra responde 404).
 - El `PUT` exige `razon_social`, `representante`, `correo`, `telefono` y `direccion`. Si llegan `nit`, `estado` o `motivo_rechazo`, responde 422.
+- `contrasena` es opcional (8 a 72): cambia la contraseña de la cuenta de la empresa. Si edita la empresa, la de su propia cuenta;
+  si edita el admin, la de la cuenta que se creó con la empresa.
 
 ### Errores
 - Siempre en español, con la forma `{"detail": "..."}`.

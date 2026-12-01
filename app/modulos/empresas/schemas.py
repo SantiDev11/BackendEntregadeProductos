@@ -111,7 +111,8 @@ class EmpresaCreate(BaseModel):
 
 
 class EmpresaUpdate(BaseModel):
-    """Datos para editar una empresa (el admin cualquiera; el rol empresa solo la suya). Los 5 campos son obligatorios.
+    """Datos para editar una empresa (el admin cualquiera; el rol empresa solo la suya). Los 5 datos de contacto son
+    obligatorios; `contrasena` es opcional y cambia la de la cuenta de la empresa.
     El NIT y el estado los controla el servidor: si llegan `nit`, `estado` o `motivo_rechazo`, responde 422."""
     model_config = ConfigDict(json_schema_extra={"examples": [{
         "razon_social": "Distribuidora Andina S.A.S.", "representante": "Ana Torres", "correo": "contacto@andina.com",
@@ -124,6 +125,10 @@ class EmpresaUpdate(BaseModel):
                            examples=["contacto@andina.com"])
     telefono: TelefonoObligatorio = Field(description="**Obligatorio.** Solo números, de 7 a 15 dígitos.", examples=["3109876543"])
     direccion: Texto200 = Field(description="**Obligatorio.** De 1 a 200 caracteres.", examples=["Carrera 7 # 10-20"])
+    contrasena: Optional[Contrasena] = Field(
+        default=None, description="Opcional. Nueva contraseña de la cuenta de la empresa, de 8 a 72 caracteres. "
+                                  "Si no se envía o llega en `null`, no se cambia. Nunca se devuelve.",
+        examples=["NuevaClave123*"])
 
     # No se editan aquí: si llegan (aunque sea en null), 422
     nit: SkipJsonSchema[Optional[Any]] = Field(default=None, exclude=True)
