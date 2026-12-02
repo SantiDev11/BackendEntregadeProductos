@@ -7,7 +7,7 @@ from app.core.jwt import (
     create_refresh_token,
     decode_refresh_token,
 )
-from app.modulos.auth.helpers import usuario_salida, validar
+from app.modulos.auth.helpers import empresa_propia, usuario_salida, validar
 from app.modulos.auth.schemas import (
     LoginRequest,
     LoginResponse,
@@ -30,7 +30,7 @@ def login(datos: LoginRequest, db: Session) -> LoginResponse:
     usuario = validar(db, identificador=datos.usuario, contrasena=datos.contrasena)["usuario"]
     access = create_access_token(usuario.id, usuario.rol.nombre)
     refresh = create_refresh_token(usuario.id)
-    return LoginResponse(access_token=access, refresh_token=refresh, user=usuario_salida(usuario))
+    return LoginResponse(access_token=access, refresh_token=refresh, user=usuario_salida(db, usuario))
 
 
 def login_docs(correo: str, contrasena: str, db: Session) -> dict:
@@ -70,20 +70,23 @@ def refresh(datos: RefreshRequest, db: Session) -> RefreshResponse:
     return RefreshResponse(access_token=new_access, refresh_token=new_refresh)
 
 
-def me(usuario: Usuario) -> UserOut:
+def me(db: Session, usuario: Usuario) -> UserOut:
     """Devuelve los datos del usuario dueño del token (sirve para recuperar la sesión)."""
-    return usuario_salida(usuario)
+    return usuario_salida(db, usuario)
 
 
 def actualizar_perfil(datos: PerfilUpdate, db: Session, usuario: Usuario) -> UserOut:
-    """Cambia el teléfono y la dirección del propio usuario. null o sin enviar: no se cambia; "": se borra (NULL)."""
-    cambios = datos.model_dump(exclude_none=True)  # rol, empresa, correo y documento ya los rechazó el schema
-    for campo, valor in cambios.items():
-        setattr(usuario, campo, valor or None)
-    usuario.actualizado_por = usuario.id
+    """Mi perfil. El rol empresa cambia los datos de su empresa (razón social, representante, correo de contacto, teléfono y
+    dirección); los demás, su teléfono y su dirección. null o sin enviar: no se cambia; "": se borra (NULL), salvo en la
+    empresa, donde validar() ya lo rechazó. NIT, estado, rol, empresa y documento ya los rechazó el schema."""
+    validar(db, usuario=usuario, perfil=datos)
+    destino = empresa_propia(usuario) or usuario
+    for campo, valor in datos.model_dump(exclude_none=True).items():
+        setattr(destino, campo, valor or None)
+    destino.actualizado_por = usuario.id
     db.commit()
     db.refresh(usuario)
-    return usuario_salida(usuario)
+    return usuario_salida(db, usuario)
 
 
 def cambiar_contrasena(datos: PerfilContrasenaUpdate, db: Session, usuario: Usuario) -> MensajeOut:

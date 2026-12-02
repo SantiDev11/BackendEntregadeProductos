@@ -1,31 +1,26 @@
-# Endpoints de Empresas: solo el rol admin (cualquier otro recibe 403, aunque tenga permisos asignados). La excepción es
-# ver y editar una empresa por id: el rol empresa también puede, pero solo la suya (otra responde 404).
+# Endpoints de Empresas: solo el rol admin (cualquier otro recibe 403, aunque tenga permisos asignados).
+# El rol empresa ve y edita los datos de la suya con GET /me y PATCH /me.
 # Aquí solo están las rutas y su documentación. La lógica está en services.py, las validaciones
 # en helpers.py, las consultas en queries.py y los errores (mensajes y ejemplos /docs) en errors.py.
 from fastapi import APIRouter, Depends, Path, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.config.database import get_db
-from app.core.deps import require_permiso, require_roles
+from app.core.deps import require_roles
 from app.core.docs import ERROR_401
 from app.modulos.empresas import services
-from app.modulos.empresas.errors import (DOC_400_ACTUALIZAR, DOC_400_CONTRASENA, DOC_422_CONTRASENA, DOC_400_CREAR, DOC_400_ELIMINAR, DOC_400_ESTADO, DOC_403, DOC_403_PROPIA,
-                                         DOC_404, DOC_404_PROPIA,
-                                         DOC_422_ACTUALIZAR, DOC_422_CREAR, DOC_422_ESTADO, DOC_422_ID, DOC_422_LISTAR)
+from app.modulos.empresas.errors import (DOC_400_ACTUALIZAR, DOC_400_CONTRASENA, DOC_422_CONTRASENA, DOC_400_CREAR, DOC_400_ELIMINAR,
+                                         DOC_400_ESTADO, DOC_403, DOC_404, DOC_422_ACTUALIZAR, DOC_422_CREAR, DOC_422_ESTADO, DOC_422_ID, DOC_422_LISTAR)
 from app.modulos.empresas.schemas import (EmpresaContrasenaUpdate, EmpresaCreate, EmpresaEstadoUpdate, EmpresaOut, EmpresaPaginado,
                                           EmpresaUpdate, MensajeOut)
 from app.modulos.usuarios.models import Usuario
 
 solo_admin = require_roles("admin")
-admin_o_empresa = require_roles("admin", "empresa")  # el rol empresa, solo sobre la suya (lo revisa el servicio)
-# Lo que exige "Mi empresa" a la cuenta con rol empresa (el admin siempre pasa)
-puede_ver_mi_empresa = require_permiso("mi_empresa_view")
-puede_editar_mi_empresa = require_permiso("mi_empresa_edit")
 
 router = APIRouter(
     prefix="/empresas",
     tags=["Empresas"],
-    dependencies=[Depends(admin_o_empresa)],  # cada endpoint exige además solo_admin, salvo ver y editar por id
+    dependencies=[Depends(solo_admin)],
 )
 
 
@@ -33,7 +28,6 @@ router = APIRouter(
 
 @router.get(
     "",
-    dependencies=[Depends(solo_admin)],
     response_model=EmpresaPaginado,
     summary="Listar empresas",
     description="""
@@ -70,21 +64,20 @@ def listar_empresas(
     description="""
 Devuelve una empresa por su id, con sus totales de bodegueros, bodegas y facturas (los mismos campos del listado).
 
-**Quién puede usarlo:** el rol `admin`, cualquier empresa; el rol `empresa`, **solo la suya** (la de su token) y con el
-permiso `mi_empresa_view`. Los demás roles reciben 403. Requiere `Authorization: Bearer <token>`.
+**Quién puede usarlo:** solo el rol `admin`. Requiere `Authorization: Bearer <token>`.
+(El rol `empresa` ve los datos de la suya en `GET /me`.)
 
-**Devuelve:** la empresa. 404 si no existe o si el rol `empresa` pide una que no es la suya (no se revela que existe).
+**Devuelve:** la empresa. 404 si no existe.
 """,
     response_description="La empresa encontrada",
-    responses={401: ERROR_401, 403: DOC_403_PROPIA, 404: DOC_404_PROPIA, 422: DOC_422_ID},
+    responses={401: ERROR_401, 403: DOC_403, 404: DOC_404, 422: DOC_422_ID},
 )
 def obtener_empresa(
     empresa_id: int = Path(description="Id de la empresa.", examples=[1]),
     db: Session = Depends(get_db),
-    usuario: Usuario = Depends(puede_ver_mi_empresa),
 ):
-    """Devuelve una empresa por su id (el rol empresa, solo la suya)."""
-    return services.obtener(db, empresa_id, usuario)
+    """Devuelve una empresa por su id."""
+    return services.obtener(db, empresa_id)
 
 
 # ===== CREAR (POST) =====
@@ -131,8 +124,8 @@ def crear_empresa(
     description="""
 Edita los datos de una empresa.
 
-**Quién puede usarlo:** el rol `admin`, cualquier empresa; el rol `empresa`, **solo la suya** (vista "Mi empresa") y con el
-permiso `mi_empresa_edit`. Los demás roles reciben 403. Requiere `Authorization: Bearer <token>`.
+**Quién puede usarlo:** solo el rol `admin`. Requiere `Authorization: Bearer <token>`.
+(El rol `empresa` edita los datos de la suya con `PATCH /me`.)
 
 **Cuerpo (los 5 obligatorios):** `razon_social` (1 a 100), `representante` (1 a 100), `correo` (formato válido, hasta 100),
 `telefono` (solo números, 7 a 15) y `direccion` (1 a 200). Un campo que falta o llega vacío da 422 con el error de ese campo.
@@ -143,22 +136,21 @@ permiso `mi_empresa_edit`. Los demás roles reciben 403. Requiere `Authorization
 - El `correo` no puede tenerlo otra empresa (400 `Ya existe una empresa con ese correo`) ni un usuario de otra empresa
   (400 `Ya existe un usuario con ese correo`).
 - El `correo` es el de contacto: **no** cambia el correo con el que entra su usuario. Tampoco cambia su nombre.
-- El rol `empresa` con otra empresa recibe 404. Si su empresa no está activa, su token ya da 403 antes de llegar aquí.
 - **No cambia la contraseña:** eso se hace con `PATCH /empresas/{id}/contrasena`.
 
 **Devuelve:** 200 con la empresa completa (los mismos campos del listado y de `GET /empresas/{id}`).
 """,
     response_description="La empresa con los cambios aplicados",
-    responses={400: DOC_400_ACTUALIZAR, 401: ERROR_401, 403: DOC_403_PROPIA, 404: DOC_404_PROPIA, 422: DOC_422_ACTUALIZAR},
+    responses={400: DOC_400_ACTUALIZAR, 401: ERROR_401, 403: DOC_403, 404: DOC_404, 422: DOC_422_ACTUALIZAR},
 )
 def actualizar_empresa(
     datos: EmpresaUpdate,
     empresa_id: int = Path(description="Id de la empresa a editar.", examples=[1]),
     db: Session = Depends(get_db),
-    usuario: Usuario = Depends(puede_editar_mi_empresa),
+    admin: Usuario = Depends(solo_admin),
 ):
-    """Edita razón social, representante, correo, teléfono y dirección (el rol empresa, solo en la suya)."""
-    return services.actualizar(db, empresa_id, datos, usuario)
+    """Edita razón social, representante, correo, teléfono y dirección."""
+    return services.actualizar(db, empresa_id, datos, admin)
 
 
 # ===== CAMBIAR CONTRASEÑA (PATCH) =====
@@ -170,20 +162,14 @@ def actualizar_empresa(
     description="""
 Cambia la contraseña con la que entra la cuenta de una empresa (el usuario con rol `empresa`).
 
-**Quién puede usarlo:**
-- El rol `empresa`, **solo la suya** (vista "Mi empresa") y con el permiso `mi_empresa_edit`. Otra empresa responde 404.
-  Debe enviar su contraseña actual.
-- El `admin`, la de **cualquier** empresa (404 si no existe), sin enviar la actual.
-- Los demás roles reciben 403. Requiere `Authorization: Bearer <token>`.
+**Quién puede usarlo:** solo el rol `admin`, la de **cualquier** empresa (404 si no existe). Requiere `Authorization: Bearer <token>`.
+(El rol `empresa` cambia la suya con `PATCH /me/password`.)
 
 **Cuerpo:**
-- `contrasena_nueva` (**obligatoria**): de 8 a 72 caracteres.
-- `contrasena_actual`: **obligatoria para el rol `empresa`** (422 si falta; 400 `La contraseña actual no es correcta` si no coincide).
-  Al admin no se le pide: si la envía, se ignora.
+- `contrasena_nueva` (**obligatoria**): de 8 a 72 caracteres. No se pide la actual: si llega `contrasena_actual`, se ignora.
 
 **Reglas:**
-- Si cambia el rol `empresa`, se actualiza su propia cuenta. Si cambia el admin, la cuenta con rol `empresa` que se creó con la
-  empresa (400 si no tiene ninguna).
+- Se cambia la cuenta con rol `empresa` que se creó con la empresa (400 si no tiene ninguna).
 - Se guarda cifrada, nunca se devuelve y queda registrado quién la cambió (`actualizado_por`).
 - Los tokens ya emitidos siguen sirviendo hasta que vencen. La nueva contraseña aplica en el siguiente inicio de sesión.
 - No cambia los datos de la empresa: para eso está `PUT /empresas/{id}`.
@@ -191,16 +177,16 @@ Cambia la contraseña con la que entra la cuenta de una empresa (el usuario con 
 **Devuelve:** 200 `{"detail": "Contraseña actualizada correctamente"}`.
 """,
     response_description="Mensaje de confirmación",
-    responses={400: DOC_400_CONTRASENA, 401: ERROR_401, 403: DOC_403_PROPIA, 404: DOC_404_PROPIA, 422: DOC_422_CONTRASENA},
+    responses={400: DOC_400_CONTRASENA, 401: ERROR_401, 403: DOC_403, 404: DOC_404, 422: DOC_422_CONTRASENA},
 )
 def cambiar_contrasena_empresa(
     datos: EmpresaContrasenaUpdate,
     empresa_id: int = Path(description="Id de la empresa.", examples=[1]),
     db: Session = Depends(get_db),
-    usuario: Usuario = Depends(puede_editar_mi_empresa),
+    admin: Usuario = Depends(solo_admin),
 ):
-    """Cambia la contraseña de la cuenta de la empresa (el rol empresa, la suya y con la actual)."""
-    return services.cambiar_contrasena(db, empresa_id, datos, usuario)
+    """El admin cambia la contraseña de la cuenta de la empresa."""
+    return services.cambiar_contrasena(db, empresa_id, datos, admin)
 
 
 # ===== CAMBIAR ESTADO (PATCH) =====

@@ -12,8 +12,8 @@ from app.modulos.auth.schemas import (LoginRequest, LoginResponse, MensajeOut, P
 from app.core.deps import get_current_user, require_roles
 from app.core.docs import ERROR_401
 from app.modulos.auth import services
-from app.modulos.auth.errors import (DOC_400_CONTRASENA, DOC_401_LOGIN, DOC_401_REFRESH, DOC_403_EMPRESA, DOC_422_CONTRASENA,
-                                     DOC_422_LOGIN, DOC_422_PERFIL, DOC_422_REFRESH)
+from app.modulos.auth.errors import (DOC_400_CONTRASENA, DOC_400_PERFIL, DOC_401_LOGIN, DOC_401_REFRESH, DOC_403_EMPRESA,
+                                     DOC_422_CONTRASENA, DOC_422_LOGIN, DOC_422_PERFIL, DOC_422_REFRESH)
 
 router = APIRouter(tags=["Auth"])
 
@@ -46,7 +46,8 @@ Valida el correo **o el número de documento** y la contraseña, y devuelve un t
 En esta página no hace falta copiarlo: pulsa **Authorize**, escribe tu correo o tu documento en **username** y tu contraseña
 en **password**, y pulsa **Authorize** otra vez.
 
-**Devuelve:** `access_token`, `refresh_token`, `token_type` (`bearer`) y `user` con `id`, `nombre`, `correo`, `rol` (como texto), `empresa` (`{id, razon_social, estado}` o `null`) y `permisos`.
+**Devuelve:** `access_token`, `refresh_token`, `token_type` (`bearer`) y `user`, con la misma estructura de `GET /me`
+(para el rol `empresa`, `empresa` trae todos los datos de su empresa).
 """,
     response_description="Token JWT y datos del usuario",
     responses={
@@ -110,21 +111,26 @@ def refresh(datos: RefreshRequest, db: Session = Depends(get_db)):
 Devuelve los datos del usuario dueño del token.
 Sirve para que el frontend recupere la sesión, por ejemplo al recargar la página.
 
-**Quién puede usarlo:** cualquier usuario con sesión (`admin`, `bodeguero` o `cliente`).
+**Quién puede usarlo:** cualquier usuario con sesión (`admin`, `empresa`, `bodeguero` o `cliente`).
 Requiere `Authorization: Bearer <token>`.
 
 **Parámetros:** ninguno. El usuario se toma del token.
 
 **Devuelve:** `id`, `nombre`, `correo`, `rol` (como texto), `tipo_documento`, `numero_documento`, `telefono` y
-`direccion` (o `null`), `empresa` (`{id, razon_social, nit, estado}` o `null`; el `nit` va con su dígito de verificación) y `permisos` (`[{id, nombre}]`, sus permisos efectivos).
-Nunca incluye la contraseña.
+`direccion` (o `null`), `empresa` y `permisos` (`[{id, nombre}]`, sus permisos efectivos). Nunca incluye la contraseña.
+
+`empresa` (el `nit` va con su dígito de verificación):
+- Rol `empresa`: su empresa completa: `id`, `razon_social`, `nit`, `representante`, `correo`, `telefono`, `direccion`,
+  `estado`, `fecha_registro`, `motivo_rechazo` (`null` si no fue rechazada), `total_bodegas` y `total_bodegueros`.
+- Bodeguero de una empresa: `{id, razon_social, nit, estado}`.
+- Admin, clientes y usuarios sin empresa: `null`.
 """,
     response_description="Datos del usuario autenticado, con sus permisos",
     responses={401: ERROR_401},
 )
-def me(usuario: Usuario = Depends(get_current_user)):
+def me(usuario: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
     """Devuelve los datos del usuario dueño del token (sirve para recuperar la sesión)."""
-    return services.me(usuario)
+    return services.me(db, usuario)
 
 
 @router.patch(
@@ -132,26 +138,35 @@ def me(usuario: Usuario = Depends(get_current_user)):
     response_model=UserOut,
     summary="Actualizar mi perfil",
     description="""
-Cambia el teléfono y la dirección del usuario dueño del token (vista "Mi perfil").
+Cambia los datos del usuario dueño del token (vista "Mi perfil").
 
 **Quién puede usarlo:** cualquier usuario con sesión. Requiere `Authorization: Bearer <token>`. Solo cambia sus propios datos.
 
-**Cuerpo** (los dos son opcionales; `null` o sin enviar = no se cambia; `""` = se borra):
+**Rol `empresa`:** cambia los datos de **su empresa**. Todos opcionales (`null` o sin enviar = no se cambia), pero ninguno
+puede quedar vacío (422 `<campo>: no puede estar vacío`):
+- `razon_social`: de 1 a 100 caracteres.
+- `representante`: de 1 a 100 caracteres. No cambia el `nombre` del usuario.
+- `correo`: correo de contacto, hasta 100. No puede tenerlo otra empresa (400 `Ya existe una empresa con ese correo`) ni un
+  usuario de otra empresa (400 `Ya existe un usuario con ese correo`). **No** cambia el correo con el que inicia sesión.
 - `telefono`: solo números, de 7 a 15 dígitos.
-- `direccion`: hasta 200 caracteres.
+- `direccion`: de 1 a 200 caracteres.
+
+**Los demás roles:** solo su `telefono` (solo números, 7 a 15) y su `direccion` (hasta 200). `""` los borra.
+Si envían `razon_social`, `representante` o `correo`: 422 `<campo>: no se puede cambiar desde Mi perfil`.
 
 **Reglas:**
-- Rol, empresa, correo y documento **no** se cambian aquí: si llegan `rol`, `rol_id`, `empresa`, `empresa_id`, `correo`,
-  `tipo_documento` o `numero_documento`, responde 422 `<campo>: no se puede cambiar desde Mi perfil`.
+- `nit`, `estado`, `motivo_rechazo`, `rol`, `rol_id`, `empresa`, `empresa_id`, `tipo_documento` y `numero_documento` **no** se
+  cambian aquí: si llegan (aunque sea en `null`), responde 422 `<campo>: no se puede cambiar desde Mi perfil`.
 - La contraseña se cambia con `PATCH /me/password`.
 
-**Devuelve:** 200 con el usuario actualizado, con la misma estructura de `GET /me`.
+**Devuelve:** 200 con el usuario actualizado, con la misma estructura de `GET /me` (al rol `empresa`, con su empresa ya
+actualizada).
 """,
     response_description="Usuario actualizado (igual que GET /me)",
-    responses={401: ERROR_401, 422: DOC_422_PERFIL},
+    responses={400: DOC_400_PERFIL, 401: ERROR_401, 422: DOC_422_PERFIL},
 )
 def actualizar_perfil(datos: PerfilUpdate, usuario: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Cambia el teléfono y la dirección del propio usuario."""
+    """Cambia los datos de Mi perfil: el rol empresa, los de su empresa; los demás, su teléfono y su dirección."""
     return services.actualizar_perfil(datos, db, usuario)
 
 
@@ -162,7 +177,8 @@ def actualizar_perfil(datos: PerfilUpdate, usuario: Usuario = Depends(get_curren
     description="""
 Cambia la contraseña del usuario dueño del token.
 
-**Quién puede usarlo:** cualquier usuario con sesión. Requiere `Authorization: Bearer <token>`.
+**Quién puede usarlo:** cualquier usuario con sesión (`admin`, `empresa`, `bodeguero` o `cliente`). Requiere
+`Authorization: Bearer <token>`. El rol `empresa` cambia aquí la contraseña con la que entra su cuenta.
 
 **Cuerpo:**
 - `contrasena_actual` (**obligatorio**): la contraseña con la que entra hoy.

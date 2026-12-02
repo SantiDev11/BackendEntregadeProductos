@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.modulos.empresas import errors, queries
 from app.modulos.empresas.models import Empresa
-from app.modulos.empresas.schemas import EmpresaOut, Entero
+from app.modulos.empresas.schemas import EmpresaOut, EmpresaPerfil, Entero
 from app.modulos.usuarios.models import Usuario
 
 _validar_entero = TypeAdapter(Entero)
@@ -26,19 +26,9 @@ def get_empresa_or_404(db: Session, empresa_id: int) -> Empresa:
     return empresa
 
 
-def get_empresa_visible(db: Session, empresa_id: int, usuario: Usuario) -> Empresa:
-    """La empresa para ver o editar: el admin, cualquiera; el rol empresa, solo la suya (otra responde 404, igual que si no
-    existiera, para no revelar que existe)."""
-    if usuario.rol.nombre != "admin" and usuario.empresa_id != empresa_id:
-        raise errors.empresa_no_encontrada()
-    return get_empresa_or_404(db, empresa_id)
-
-
-def cuenta_de_la_empresa(db: Session, empresa_id: int, usuario: Usuario) -> Usuario:
-    """La cuenta a la que se le cambia la contraseña: la propia si quien edita es el rol empresa; si es el admin, la cuenta
-    con rol empresa que se creó con ella. 400 si la empresa no tiene ninguna."""
-    if usuario.rol.nombre == "empresa":
-        return usuario
+def cuenta_de_la_empresa(db: Session, empresa_id: int) -> Usuario:
+    """La cuenta a la que el admin le cambia la contraseña: la cuenta con rol empresa que se creó con ella.
+    400 si la empresa no tiene ninguna."""
     cuenta = queries.cuenta_principal(db, empresa_id)
     if cuenta is None:
         raise errors.sin_cuenta()
@@ -50,6 +40,16 @@ def empresa_salida(empresa: Empresa, totales: dict[str, int]) -> EmpresaOut:
         id=empresa.id, razon_social=empresa.razon_social, nit=empresa.nit_completo, correo=empresa.correo,
         telefono=empresa.telefono, direccion=empresa.direccion, representante=empresa.representante, estado=empresa.estado,
         motivo_rechazo=empresa.motivo_rechazo, fecha_registro=empresa.creado_en, **totales)
+
+
+def empresa_perfil(db: Session, empresa: Empresa) -> EmpresaPerfil:
+    """La empresa completa de la cuenta con rol empresa, para /login y /me, con sus totales de bodegas y bodegueros."""
+    totales = queries.totales(db, [empresa.id])[empresa.id]
+    return EmpresaPerfil(
+        id=empresa.id, razon_social=empresa.razon_social, nit_completo=empresa.nit_completo, estado=empresa.estado,
+        representante=empresa.representante, correo=empresa.correo, telefono=empresa.telefono, direccion=empresa.direccion,
+        motivo_rechazo=empresa.motivo_rechazo, fecha_registro=empresa.creado_en,
+        total_bodegas=totales["total_bodegas"], total_bodegueros=totales["total_bodegueros"])
 
 
 # Para saber si se envió empresa_id_body: ahí None no significa "no revisar", sino "falta" (422)

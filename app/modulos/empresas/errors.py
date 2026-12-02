@@ -15,7 +15,6 @@ MSG_NIT_DUPLICADO = "Ya existe una empresa con ese NIT"
 MSG_CORREO_DUPLICADO = "Ya existe una empresa con ese correo"
 MSG_CORREO_DE_USUARIO = "Ya existe un usuario con ese correo"
 MSG_SIN_CUENTA = "La empresa no tiene una cuenta a la que cambiarle la contraseña"
-MSG_CLAVE_INCORRECTA = "La contraseña actual no es correcta"
 MSG_CLAVE_ACTUALIZADA = "Contraseña actualizada correctamente"
 MSG_PENDIENTE = "Su empresa está pendiente de aprobación"
 MSG_RECHAZADA = "Su empresa fue rechazada"
@@ -55,15 +54,6 @@ def correo_de_usuario():
 
 def sin_cuenta():
     return error_400(MSG_SIN_CUENTA)
-
-
-def contrasena_actual_obligatoria():
-    """422 cuando el rol empresa no envía su contraseña actual."""
-    return error_422("contrasena_actual", MSG_MOTIVO_FALTA)
-
-
-def contrasena_incorrecta():
-    return error_400(MSG_CLAVE_INCORRECTA)
 
 
 def cambio_al_eliminar():
@@ -106,17 +96,13 @@ def empresa_no_activa(estado: str, motivo: str | None):
 # ===== EJEMPLOS DE ERROR PARA /docs =====
 
 DOC_403 = respuesta_error("No es admin", sin_permiso="No tiene permiso para esta acción")
-DOC_403_PROPIA = respuesta_error("No es admin ni empresa, o la empresa no tiene el permiso de Mi empresa",
-                                 sin_permiso="No tiene permiso para esta acción")
-DOC_404_PROPIA = respuesta_error("No existe, o el rol empresa pide una que no es la suya", no_existe=MSG_NO_ENCONTRADA)
 DOC_404 = respuesta_error("No existe una empresa con ese id", no_existe=MSG_NO_ENCONTRADA)
 DOC_400_ESTADO = respuesta_error("El cambio de estado no está permitido", cambio="No se puede pasar de activa a rechazada")
 DOC_400_CREAR = respuesta_error("El correo o el NIT ya están registrados", correo="Ya existe un usuario con ese correo",
                                 nit=MSG_NIT_DUPLICADO)
 DOC_400_ACTUALIZAR = respuesta_error("El correo ya lo tiene otra empresa o un usuario de otra empresa",
                                      correo_empresa=MSG_CORREO_DUPLICADO, correo_usuario=MSG_CORREO_DE_USUARIO)
-DOC_400_CONTRASENA = respuesta_error("La contraseña actual no coincide, o la empresa no tiene cuenta",
-                                     incorrecta=MSG_CLAVE_INCORRECTA, sin_cuenta=MSG_SIN_CUENTA)
+DOC_400_CONTRASENA = respuesta_error("La empresa no tiene una cuenta con rol empresa", sin_cuenta=MSG_SIN_CUENTA)
 DOC_400_ELIMINAR = respuesta_error(
     "La empresa tiene facturas, o uno de sus usuarios está a cargo de una bodega de otra empresa",
     con_facturas="No se puede eliminar: la empresa tiene facturas. Puede suspenderla",
@@ -143,7 +129,6 @@ DOC_422_CONTRASENA = respuesta_error(
     id_invalido="empresa_id: tiene un formato inválido",
     nueva_faltante="contrasena_nueva: es obligatorio",
     nueva_corta="contrasena_nueva: es demasiado corto",
-    actual_faltante=f"contrasena_actual: {MSG_MOTIVO_FALTA}",
 )
 DOC_422_LISTAR = respuesta_error(
     "Algún parámetro de la consulta no es válido",

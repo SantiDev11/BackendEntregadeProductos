@@ -95,6 +95,18 @@ class EmpresaResumen(BaseModel):
     estado: str = Field(description="`pendiente`, `activa`, `rechazada` o `suspendida`.", examples=["activa"])
 
 
+class EmpresaPerfil(EmpresaResumen):
+    """Empresa completa de la cuenta con rol empresa, como va en /login y /me (vista "Mi perfil")."""
+    representante: Optional[str] = Field(default=None, examples=["Ana Torres"])
+    correo: Optional[str] = Field(default=None, description="Correo de contacto de la empresa.", examples=["empresa@entrega.com"])
+    telefono: Optional[str] = Field(default=None, examples=["3001234567"])
+    direccion: Optional[str] = Field(default=None, examples=["Calle 10 # 20-30"])
+    motivo_rechazo: Optional[str] = Field(default=None, description="Solo si fue rechazada; si no, `null`.")
+    fecha_registro: datetime = Field(examples=["2026-11-24T10:30:00"])
+    total_bodegas: int = Field(examples=[2])
+    total_bodegueros: int = Field(examples=[3])
+
+
 class EmpresaCreate(BaseModel):
     """Datos para crear una empresa y su usuario. **Todos obligatorios.** El estado, el rol y los permisos los pone el servidor."""
     model_config = ConfigDict(json_schema_extra={"examples": [{
@@ -114,7 +126,7 @@ class EmpresaCreate(BaseModel):
 
 
 class EmpresaUpdate(BaseModel):
-    """Datos para editar una empresa (el admin cualquiera; el rol empresa solo la suya). Los 5 campos son obligatorios.
+    """Datos con los que el admin edita una empresa. Los 5 campos son obligatorios.
     El NIT y el estado los controla el servidor: si llegan `nit`, `estado` o `motivo_rechazo`, responde 422.
     La contraseña se cambia aparte, con PATCH /empresas/{id}/contrasena."""
     model_config = ConfigDict(json_schema_extra={"examples": [{
@@ -141,14 +153,9 @@ class EmpresaUpdate(BaseModel):
 
 
 class EmpresaContrasenaUpdate(BaseModel):
-    """Cambio de la contraseña de la cuenta de una empresa. El rol empresa debe enviar también la actual; el admin no."""
-    model_config = ConfigDict(json_schema_extra={"examples": [
-        {"contrasena_actual": "ClaveActual123*", "contrasena_nueva": "NuevaClave123*"},
-        {"contrasena_nueva": "NuevaClave123*"}]})
+    """El admin cambia la contraseña de la cuenta de una empresa: no se le pide la actual (si llega `contrasena_actual`, se ignora)."""
+    model_config = ConfigDict(json_schema_extra={"examples": [{"contrasena_nueva": "NuevaClave123*"}]})
 
-    contrasena_actual: Optional[str] = Field(
-        default=None, description="**Obligatoria para el rol `empresa`:** su contraseña actual. Al admin no se le pide (se ignora).",
-        examples=["ClaveActual123*"])
     contrasena_nueva: Contrasena = Field(description="**Obligatoria.** De 8 a 72 caracteres.", examples=["NuevaClave123*"])
 
 

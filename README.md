@@ -129,8 +129,8 @@ Todos, menos `POST /login`, `POST /refresh` y `POST /register`, piden `Authoriza
 
 | Módulo | Rutas |
 |---|---|
-| Auth | `POST /login` (con correo o número de documento), `POST /refresh`, `POST /register`, `GET /me` |
-| Empresas (solo admin) | `GET /empresas?q=&estado=&page=&limit=`, `POST /empresas`, `GET/PUT/DELETE /empresas/{id}`, `PATCH /empresas/{id}/estado` |
+| Auth | `POST /login` (con correo o número de documento), `POST /refresh`, `POST /register`, `GET/PATCH /me`, `PATCH /me/password` |
+| Empresas (solo admin) | `GET /empresas?q=&estado=&page=&limit=`, `POST /empresas`, `GET/PUT/DELETE /empresas/{id}`, `PATCH /empresas/{id}/estado`, `PATCH /empresas/{id}/contrasena` |
 | Tipos | `GET/POST /tipos`, `GET/PUT/DELETE /tipos/{id}`, `PATCH /tipos/{id}/estado` |
 | Bodegas | `GET/POST /bodegas`, `GET/PUT/DELETE /bodegas/{id}`, `PATCH /bodegas/{id}/estado` |
 | Permisos | `GET/POST /permisos`, `GET/PUT/DELETE /permisos/{id}` |
@@ -168,7 +168,8 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 - El admin también puede crear una empresa ya `activa`, con su usuario (`POST /empresas`), editarla, y eliminarla solo si no tiene datos.
 - **Estados:** `pendiente` → `activa` o `rechazada` (con motivo). Una `activa` puede pasar a `suspendida`, y una `suspendida` o `rechazada` a `activa`.
 - Mientras la empresa no esté `activa`, sus usuarios reciben **403** en el login, en `/refresh` y con cualquier token.
-- `POST /login` y `GET /me` traen `empresa` (`{id, razon_social, estado}`) o `null`.
+- `POST /login` y `GET /me` traen `empresa` o `null`: `{id, razon_social, nit, estado}` para el bodeguero; la empresa completa
+  para el rol `empresa` (ver "Mi perfil").
 - Al crear bodegueros, usuarios empresa o bodegas, el admin debe enviar `empresa_id` (número; **422** si falta o no existe, **400** si la empresa no está `activa`). Lo que crea una empresa queda en la empresa del token: el `empresa_id` del cuerpo se ignora.
 - El rol `empresa` nunca gestiona permisos ni roles, ni acepta o rechaza facturas, aunque le asignen el permiso.
 
@@ -222,13 +223,16 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
   del dashboard de su perfil (los de los otros perfiles llegan en `null`). Por defecto, el mes actual.
 - Cuenta las facturas con la misma regla de dueño de `GET /facturas`. Los filtros que no son del rol se ignoran: el alcance sale del token.
 
-### Empresas: ver y editar la propia
-- `GET /empresas/{id}` y `PUT /empresas/{id}`: el admin, cualquier empresa; el rol `empresa`, solo la suya (otra responde 404).
-- El rol `empresa` necesita `mi_empresa_view` para verla y `mi_empresa_edit` para editarla o cambiar su contraseña (vienen en su
-  plantilla). El admin no los necesita.
-- El `PUT` exige `razon_social`, `representante`, `correo`, `telefono` y `direccion`. Si llegan `nit`, `estado` o `motivo_rechazo`, responde 422.
-- La contraseña se cambia con `PATCH /empresas/{id}/contrasena` (`contrasena_nueva`, de 8 a 72). El rol `empresa`, solo la suya
-  y enviando también `contrasena_actual` (400 si no coincide); el admin, la de cualquier empresa sin la actual.
+### Mi perfil (`/me`)
+- `GET /me` (y el `user` de `POST /login`): para el rol `empresa`, `empresa` trae `id`, `razon_social`, `nit`, `representante`,
+  `correo`, `telefono`, `direccion`, `estado`, `fecha_registro`, `motivo_rechazo`, `total_bodegas` y `total_bodegueros`.
+- `PATCH /me`:
+  - Rol `empresa`: cambia los datos de **su empresa**: `razon_social`, `representante`, `correo` (de contacto), `telefono` y
+    `direccion`. Todos opcionales; no se pueden vaciar. No cambia el correo con el que entra ni su nombre.
+  - Los demás roles: solo su `telefono` y su `direccion` (`""` los borra).
+  - `nit`, `estado`, `motivo_rechazo`, rol, empresa y documento responden 422 `<campo>: no se puede cambiar desde Mi perfil`.
+- `PATCH /me/password` (`contrasena_actual`, `contrasena_nueva` de 8 a 72): cualquier rol, también `empresa`. 400 si la actual no coincide.
+- `/empresas` es solo del admin, incluido `PATCH /empresas/{id}/contrasena` (sin pedir la actual).
 
 ### Errores
 - Siempre en español, con la forma `{"detail": "..."}`.
@@ -267,5 +271,6 @@ python migraciones\009_emisor_por_empresa.py           # opcional: solo muestra 
 Get-Content migraciones\010_desactivado_por_empresa.sql | mysql -u root entrega_productos
 Get-Content migraciones\011_desactivado_por_rol.sql | mysql -u root entrega_productos
 Get-Content migraciones\012_auditoria_empresas.sql | mysql -u root entrega_productos
-python migraciones\013_permisos_mi_empresa.py
+python migraciones\013_permisos_mi_empresa.py         # ya no hace nada: la reemplaza la 014
+python migraciones\014_quitar_permisos_mi_empresa.py
 ```
