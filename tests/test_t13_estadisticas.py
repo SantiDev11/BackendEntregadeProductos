@@ -7,7 +7,6 @@ from sqlalchemy import event
 from test_t7_aislamiento import CLAVE, datos_bodega, datos_factura, foto, m  # noqa: F401  (m es el fixture)
 from test_t11_aislamiento import MARCA, SENTIDOS, e, sin_rastro  # noqa: F401  (e es el fixture)
 
-from app.config.main import app
 from app.core.security import hash_password
 from app.modulos import Empresa, Orden, Permiso, Rol, Usuario
 from app.modulos.estadisticas.helpers import efectividad, porcentaje
@@ -52,11 +51,19 @@ def mover(orden_id, **campos):
 
 # ===== FORMA DE LA RESPUESTA =====
 
+COMUNES = ["generado_para", "periodo", "filtros_disponibles", "kpis", "desglose_principal", "serie_temporal", "alertas_detalle"]
+BLOQUES = {"admin": ["gobernanza", "salud_ciclo", "ranking_empresas"],
+           "empresa": ["sucursales", "motivos_rechazo", "ranking_bodegueros", "por_tipo"],
+           "bodeguero": ["meta_turno", "cola_operativa", "incidencias_recientes"],
+           "cliente": ["accion_requerida", "resumen_personal", "proveedores", "ultimos_movimientos"]}
+
+
 def test_la_forma_es_la_misma_para_los_4_roles(e):
+    todos = [b for bloques in BLOQUES.values() for b in bloques]
     for quien, rol in (("admin", "admin"), ("A", "empresa"), ("A1", "bodeguero"), ("cliente1", "cliente")):
         d = panel(e, quien)
-        assert list(d) == ["generado_para", "periodo", "filtros_disponibles", "kpis", "desglose_principal", "serie_temporal",
-                           "alertas_detalle", "tarjetas", "series"]
+        assert list(d) == COMUNES + todos  # sin tarjetas, series, desde ni hasta (se retiraron)
+        assert [b for b in todos if d[b] is not None] == BLOQUES[rol]  # los bloques de los otros perfiles llegan en null
         assert d["generado_para"] == rol and list(d["filtros_disponibles"]) == ["empresas", "bodegas", "bodegueros", "tipos"]
         assert len(d["kpis"]) == 4 and all(list(k) == ["clave", "titulo", "valor", "formato", "alerta"] for k in d["kpis"])
         assert all(k["formato"] in ("numero", "porcentaje") and isinstance(k["alerta"], bool) and k["titulo"] for k in d["kpis"])
@@ -136,9 +143,11 @@ def test_un_rol_personalizado_recibe_el_panel_del_bodeguero(m):
                       permisos=s.query(Permiso).filter(Permiso.nombre == "estadisticas_view").all()))
         s.commit()
     m.h["g"] = entrar(m.api, "g@g.com", CLAVE)
-    d = panel(m, "g")
-    assert d["generado_para"] == "GERENTE" and valores(d) == {"por_despachar": 0, "sin_firma": 0, "completadas": 0, "rechazadas": 0}
-    assert d["desglose_principal"]["filas"] == [] and nombres(d) == VACIOS
+    d = panel(m, "g")  # sin empresa ve todas las facturas de su alcance (las 4, todas emitidas), no solo las que creó
+    assert d["generado_para"] == "bodeguero" and valores(d) == {"por_despachar": 4, "sin_firma": 0, "completadas": 0, "rechazadas": 0}
+    tipos = [f"Tipo {b}" for b in ("bV", "bX", "bX2", "bY")]
+    assert sorted(filas(d)) == [(t, 1, 0, 0) for t in tipos] and sorted(nombres(d)["tipos"]) == tipos
+    assert nombres(d) == {**VACIOS, "tipos": nombres(d)["tipos"]}
 
 
 def test_facturas_sin_empresa(m):
@@ -221,7 +230,7 @@ def test_periodo(e):
     assert per(fecha_fin="2026-02-10") == ("2026-02-01", "2026-02-10")
     assert per(fecha_inicio="2026-02-10", fecha_fin="2026-02-10") == ("2026-02-10", "2026-02-10")
     d = panel(e, "A", fecha_inicio="2026-02-10", fecha_fin="2026-03-01")["periodo"]
-    assert d == {"fecha_inicio": "2026-02-10", "fecha_fin": "2026-03-01", "desde": "2026-02-10", "hasta": "2026-03-01"}
+    assert d == {"fecha_inicio": "2026-02-10", "fecha_fin": "2026-03-01"}
 
 
 def test_los_limites_del_periodo_estan_incluidos(e):
@@ -439,25 +448,3 @@ def test_no_modifica_nada_y_no_trae_filas_a_memoria(e):
     for _ in range(8):
         e.llevar_a("A1", e.crear("A1", "/facturas", datos_factura(e.ids["cliente1"], e.ids["A"]["bodega"][0], e.ids["A"]["tipo"][0])), "rechazada")
     assert {q: consultas(q) for q in primero} == primero
-
-
-# ===== FORMATO ANTERIOR (EN DESUSO) =====
-
-def test_el_formato_anterior_sigue_igual(e):
-    d = panel(e, "A")
-    assert {t["clave"] for t in d["tarjetas"]} == {"facturas", "facturado", "pendientes", "rechazadas", "bodegueros", "bodegas", "tipos"}
-    assert {s["clave"] for s in d["series"]} == {"por_estado", "por_fecha", "por_bodega", "top_productos"}
-    viejo, nuevo = panel(e, "A", desde="2026-02-01", hasta="2026-02-05"), panel(e, "A", fecha_inicio="2026-02-01", fecha_fin="2026-02-05")
-    assert viejo == nuevo and viejo["periodo"]["desde"] == "2026-02-01"
-    assert panel(e, "A", fecha_inicio="2026-02-01", fecha_fin="2026-02-05", desde="2020-01-01", hasta="2020-01-31") == nuevo  # manda el nuevo
-    r = e.pedir("A", "GET", RUTA, desde="2026-02-10", hasta="2026-02-09")
-    assert (r.status_code, r.json()["errores"]) == (422, {"hasta": "debe ser igual o posterior a desde"})
-    filtrado = panel(e, "A", bodega_id=e.ids["A"]["bodega"][1])
-    assert (filtrado["tarjetas"], filtrado["series"]) == (d["tarjetas"], d["series"])  # no usa los filtros nuevos
-
-
-def test_lo_anterior_esta_marcado_en_desuso():
-    o = app.openapi()
-    assert {p["name"] for p in o["paths"][RUTA]["get"]["parameters"] if p.get("deprecated")} == {"desde", "hasta"}
-    marcados = lambda esquema: {c for c, v in o["components"]["schemas"][esquema]["properties"].items() if v.get("deprecated")}
-    assert marcados("ResumenOut") == {"tarjetas", "series"} and marcados("PeriodoOut") == {"desde", "hasta"}

@@ -95,7 +95,11 @@ def test_flujo_del_dia_1(http):
     sesion, user = {"Authorization": "Bearer " + r.json()["access_token"]}, r.json()["user"]
     refresh = r.json()["refresh_token"]
     assert (user["correo"], user["nombre"], user["rol"]) == (EMPRESA["correo"], EMPRESA["representante"], "empresa")
-    assert user["empresa"] == {"id": eid, "razon_social": EMPRESA["razon_social"], "estado": "activa"}
+    empresa = {k: v for k, v in user["empresa"].items() if k != "fecha_registro"}  # el rol empresa recibe su empresa completa
+    assert user["empresa"]["fecha_registro"] and empresa == {
+        "id": eid, "razon_social": EMPRESA["razon_social"], "nit": EMPRESA["nit"], "estado": "activa", "representante": EMPRESA["representante"],
+        "correo": EMPRESA["correo"], "telefono": EMPRESA["telefono"], "direccion": EMPRESA["direccion"], "motivo_rechazo": None,
+        "total_bodegas": 0, "total_bodegueros": 0}
     assert len(user["permisos"]) == 20
     assert resultado(http.get("/me", headers=sesion)) == (200, user)
     assert http.post("/refresh", json={"refresh_token": refresh}).status_code == 200

@@ -274,23 +274,25 @@ def panel(e, quien, **p):
 
 @SENTIDOS
 def test_estadisticas_solo_cuentan_lo_propio(e, yo, otra):
-    precio = 100 if yo == "A" else 70000
     r = panel(e, yo)
     sin_rastro(r, otra)
-    tarjetas = {t["clave"]: t["valor"] for t in r.json()["tarjetas"]}
-    series = {s["clave"]: {d["etiqueta"]: d["valor"] for d in s["datos"]} for s in r.json()["series"]}
-    assert tarjetas == {"facturas": 6, "facturado": 5 * precio, "pendientes": 1, "rechazadas": 1, "bodegueros": 2, "bodegas": 3, "tipos": 3}
-    assert series["por_estado"] == {"Emitida": 2, "Entregada": 1, "Firmada": 1, "Rechazada": 1, "Recibida": 1}
-    assert series["por_bodega"] == {f"Bodega UNO {MARCA[yo]}": 4 * precio, f"Bodega DOS {MARCA[yo]}": precio}
-    assert series["top_productos"] == {f"Producto 0 {MARCA[yo]}": 4, f"Producto 1 {MARCA[yo]}": 1}
-    assert sum(series["por_fecha"].values()) == 6
-    uno = {t["clave"]: t["valor"] for t in panel(e, yo + "1").json()["tarjetas"]}
-    assert uno == {"facturas": 5, "facturado": 4 * precio, "pendientes": 1, "rechazadas": 1, "bodegas": 1, "tipos": 1}
+    d, x = r.json(), MARCA[yo]
+    assert {k["clave"]: k["valor"] for k in d["kpis"]} == {"total_facturas": 6, "pendientes_cierre": 3, "tasa_aceptacion": 33.3, "tasa_rechazo": 16.7}
+    assert [(s["nombre"], s["emitidas"], s["completadas"], s["rechazadas"]) for s in d["sucursales"]] == [
+        (f"Bodega UNO {x}", 5, 2, 1), (f"Bodega DOS {x}", 1, 0, 0), (f"Bodega SINDUENO {x}", 0, 0, 0)]
+    assert {s["id"] for s in d["sucursales"]} == set(e.ids[yo]["bodega"])
+    assert [(b["id"], b["completadas"]) for b in d["ranking_bodegueros"]] == [(e.ids[yo]["usuario"][0], 2), (e.ids[yo]["usuario"][1], 0)]
+    assert [(t["nombre"], t["cantidad"]) for t in d["por_tipo"]] == [(f"Producto 0 {x}", 4), (f"Producto 1 {x}", 1)]
+    assert [(m_["motivo"], m_["cantidad"]) for m_ in d["motivos_rechazo"]] == [("No era lo pedido", 1)]
+    assert sum(p["completadas"] + p["rechazadas"] for p in d["serie_temporal"]) == 3
+    uno = panel(e, yo + "1").json()
+    assert {k["clave"]: k["valor"] for k in uno["kpis"]} == {"por_despachar": 1, "sin_firma": 1, "completadas": 2, "rechazadas": 1}
+    assert uno["meta_turno"] == {"completadas": 2, "total_asignadas": 5, "porcentaje": 40.0}
 
 
 @SENTIDOS
 def test_lo_que_hace_la_otra_no_mueve_mis_estadisticas(e, yo, otra):
-    rangos = ({}, {"desde": "2020-01-01", "hasta": "2035-12-31"}, {"desde": "2020-01-01"}, {"hasta": "2035-12-31"})
+    rangos = ({}, {"fecha_inicio": "2020-01-01", "fecha_fin": "2035-12-31"}, {"fecha_inicio": "2020-01-01"}, {"fecha_fin": "2035-12-31"})
     ver = lambda: [panel(e, q, **r).json() for q in (yo, yo + "1", yo + "2") for r in rangos]
     antes = ver()
     e.crear(otra, "/usuarios", {"nombre": "Otro", "correo": "otro@o.com", "contrasena": CLAVE})
@@ -307,7 +309,7 @@ def test_empresa_id_no_abre_las_estadisticas_de_la_otra(e, yo, otra):
     for quien in (yo, yo + "1", yo + "2"):
         for i in (e.empresa[otra], e.empresa[yo], 0, 99999):
             assert panel(e, quien, empresa_id=i).json() == panel(e, quien).json(), (quien, i)
-        sin_rastro(panel(e, quien, empresa_id=e.empresa[otra], desde="2020-01-01", hasta="2035-12-31"), otra)
+        sin_rastro(panel(e, quien, empresa_id=e.empresa[otra], fecha_inicio="2020-01-01", fecha_fin="2035-12-31"), otra)
     d = panel(e, "admin", empresa_id=e.empresa[yo]).json()  # y al admin le filtra bien
     assert {o["id"] for o in d.pop("filtros_disponibles")["empresas"]} == set(e.empresa.values())  # T13: su selector trae todas
     assert MARCA[yo] in str(d) and MARCA[otra] not in str(d)
@@ -329,8 +331,9 @@ def test_los_clientes_no_abren_paso_entre_empresas(e):
 def test_el_admin_ve_las_dos(e):
     for tipo, ruta in RUTAS.items():
         assert set(e.ids["A"][tipo]) | set(e.ids["B"][tipo]) <= e.todas("admin", ruta)[0]
-    t = {x["clave"]: x["valor"] for x in panel(e, "admin").json()["tarjetas"]}
-    assert (t["facturas"], t["facturado"]) == (12, 5 * 100 + 5 * 70000)
+    d = panel(e, "admin").json()
+    assert d["gobernanza"]["volumen_facturas"] == 12
+    assert [(x["razon_social"], x["bodegas"], x["facturas"]) for x in d["ranking_empresas"]] == [("Alfa SAS", 3, 6), ("Beta SAS", 3, 6)]
     totales = {x["razon_social"]: (x["total_bodegueros"], x["total_bodegas"], x["total_facturas"])
                for x in e.pedir("admin", "GET", "/empresas").json()["data"]}
     assert totales == {"Alfa SAS": (2, 3, 6), "Beta SAS": (2, 3, 6)}

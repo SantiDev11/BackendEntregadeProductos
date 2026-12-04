@@ -83,7 +83,9 @@ def test_crear_queda_activa_y_su_usuario_entra(api, h):
         "total_bodegueros": 0, "total_bodegas": 0, "total_facturas": 0}
     assert "contrasena" not in r.text and "$2b$" not in r.text and "token" not in r.text
     u = api.post("/login", json={"correo": EMPRESA["correo"], "contrasena": EMPRESA["contrasena"]}).json()["user"]
-    assert (u["nombre"], u["rol"], u["empresa"]) == ("Ana Torres", "empresa", {"id": e["id"], "razon_social": EMPRESA["razon_social"], "estado": "activa"})
+    assert (u["nombre"], u["rol"]) == ("Ana Torres", "empresa")
+    perfil = {k: v for k, v in u["empresa"].items() if k != "fecha_registro"}
+    assert perfil == {k: v for k, v in e.items() if k != "total_facturas"}  # su empresa completa, sin total_facturas
     assert {p["nombre"] for p in u["permisos"]} == set(PLANTILLAS["empresa"])
     with SessionLocal() as s:
         x = s.get(Empresa, e["id"])
@@ -174,34 +176,53 @@ def test_el_registro_publico_sigue_igual(api, h):
     assert api.post("/login", json={"correo": REGISTRO["correo"], "contrasena": REGISTRO["contrasena"]}).status_code == 403
     with SessionLocal() as s:
         u = s.query(Usuario).filter(Usuario.correo == REGISTRO["correo"]).one()
-        assert (u.creado_por, u.actualizado_por) == (None, None)
+        assert (u.creado_por, u.actualizado_por) == (u.id, u.id)  # en el registro público la cuenta la crea la misma persona
 
 
 # ===== EDITAR =====
 
-CAMBIOS = {"razon_social": "Nueva S.A.", "nit": "800999888-7", "telefono": "6015551234", "direccion": "Otra 1", "representante": "Luis", "correo": "c@nueva.com"}
+CAMBIOS = {"razon_social": "Nueva S.A.", "telefono": "6015551234", "direccion": "Otra 1", "representante": "Luis", "correo": "c@nueva.com"}
+NO_EDITABLE = "no se puede cambiar desde este formulario"
 
 
-def test_editar_todo_y_de_a_uno(api, h):
+def test_editar(api, h):
     e = creada(api, h)
-    for campo, valor in CAMBIOS.items():
-        r = api.put(f"/empresas/{e['id']}", headers=h, json={campo: valor})
-        e[campo] = valor  # solo cambia ese
-        assert resultado(r) == (200, e)
-    assert api.get(f"/empresas/{e['id']}", headers=h).json() == e
-    for cuerpo in ({}, dict.fromkeys(CAMBIOS)):  # nada o null: no cambia nada
-        assert resultado(api.put(f"/empresas/{e['id']}", headers=h, json=cuerpo)) == (200, e)
+    r = api.put(f"/empresas/{e['id']}", headers=h, json=CAMBIOS)
+    e |= CAMBIOS
+    assert resultado(r) == (200, e) and api.get(f"/empresas/{e['id']}", headers=h).json() == e
     with SessionLocal() as s:
-        assert (s.get(Empresa, e["id"]).nit, s.get(Empresa, e["id"]).dv) == ("800999888", "7")
+        x = s.get(Empresa, e["id"])
+        assert (x.nit, x.dv, x.actualizado_por) == ("900123456", "1", 1)
+
+
+def test_editar_exige_los_5_datos(api, h):
+    e = creada(api, h)
+    antes = todo()
+    r = api.put(f"/empresas/{e['id']}", headers=h, json={})
+    assert r.status_code == 422 and r.json()["errores"] == {c: "es obligatorio" for c in CAMBIOS}
+    for campo in CAMBIOS:  # falta uno, o llega en null
+        for cuerpo in ({c: v for c, v in CAMBIOS.items() if c != campo}, {**CAMBIOS, campo: None}):
+            r = api.put(f"/empresas/{e['id']}", headers=h, json=cuerpo)
+            assert r.status_code == 422 and list(r.json()["errores"]) == [campo], (campo, r.text)
+    assert todo() == antes
 
 
 def test_editar_no_cambia_al_usuario_ni_el_estado(api, h):
     e = creada(api, h)
-    r = api.put(f"/empresas/{e['id']}", headers=h, json={**CAMBIOS, "estado": "suspendida", "motivo_rechazo": "x" * 20, "contrasena": "Otra12345*",
-                                                         "id": 777, "fecha_registro": "2020-01-01", "dv": "0"})
-    assert (r.status_code, r.json()["id"], r.json()["estado"], r.json()["motivo_rechazo"], r.json()["nit"]) == (200, e["id"], "activa", None, "800999888-7")
+    r = api.put(f"/empresas/{e['id']}", headers=h, json={**CAMBIOS, "contrasena": "Otra12345*", "id": 777, "fecha_registro": "2020-01-01", "dv": "0"})
+    assert (r.status_code, r.json()["id"], r.json()["estado"], r.json()["motivo_rechazo"], r.json()["nit"]) == (200, e["id"], "activa", None, "900123456-1")
     u = api.post("/login", json={"correo": EMPRESA["correo"], "contrasena": EMPRESA["contrasena"]}).json()["user"]  # sigue entrando igual
-    assert (u["nombre"], u["empresa"]["razon_social"]) == ("Ana Torres", "Nueva S.A.")
+    assert (u["nombre"], u["correo"], u["empresa"]["razon_social"]) == ("Ana Torres", EMPRESA["correo"], "Nueva S.A.")
+
+
+@pytest.mark.parametrize("campo,valor", [("nit", "800999888-7"), ("nit", None), ("estado", "suspendida"), ("estado", None),
+                                         ("motivo_rechazo", "x" * 20), ("motivo_rechazo", None)])
+def test_nit_estado_y_motivo_no_se_editan(api, h, campo, valor):
+    e = creada(api, h)
+    antes = todo()
+    r = api.put(f"/empresas/{e['id']}", headers=h, json={**CAMBIOS, campo: valor})
+    assert resultado(r) == (422, {"detail": f"{campo}: {NO_EDITABLE}", "errores": {campo: NO_EDITABLE}})
+    assert todo() == antes
 
 
 @pytest.mark.parametrize("estado", ["pendiente", "rechazada", "suspendida"])
@@ -210,44 +231,31 @@ def test_se_edita_en_cualquier_estado(api, h, estado):
     with SessionLocal() as s:
         s.get(Empresa, e["id"]).estado = estado
         s.commit()
-    r = api.put(f"/empresas/{e['id']}", headers=h, json={"telefono": "6015551234"})
+    r = api.put(f"/empresas/{e['id']}", headers=h, json=CAMBIOS)
     assert (r.status_code, r.json()["telefono"], r.json()["estado"]) == (200, "6015551234", estado)
 
 
 def test_editar_datos_invalidos(api, h):
     e = creada(api, h)
     antes = todo()
-    casos = [c for c in INVALIDOS["empresa"][1] if c[0] != "contrasena"] + [("direccion", "", "no puede estar vacío"), ("representante", " ", "no puede estar vacío")]
+    casos = [c for c in INVALIDOS["empresa"][1] if c[0] not in ("contrasena", "nit")] + [
+        ("direccion", "", "no puede estar vacío"), ("representante", " ", "no puede estar vacío")]
     for campo, valor, mensaje in casos:
-        r = api.put(f"/empresas/{e['id']}", headers=h, json={campo: valor})
+        r = api.put(f"/empresas/{e['id']}", headers=h, json={**CAMBIOS, campo: valor})
         assert resultado(r) == (422, {"detail": f"{campo}: {mensaje}", "errores": {campo: mensaje}}), (campo, valor)
     assert resultado(api.put("/empresas/99999", headers=h, json=CAMBIOS)) == NO_EXISTE
     assert api.put("/empresas/abc", headers=h, json=CAMBIOS).status_code == 422
     assert todo() == antes
 
 
-def test_editar_nit_repetido(api, h):
+def test_editar_correo_repetido(api, h):
     a, b = creada(api, h), creada(api, h, **otra(1))
     antes = todo()
-    for nit in (a["nit"], "900123456-7"):  # con otro dígito también es el mismo
-        assert resultado(api.put(f"/empresas/{b['id']}", headers=h, json={"nit": nit, "direccion": "HACK"})) == NIT_REPETIDO
+    for correo, esperado in ((a["correo"], (400, {"detail": "Ya existe una empresa con ese correo"})),
+                             ("cliente@entrega.com", CORREO_REPETIDO)):  # el de un usuario que no es de la empresa
+        assert resultado(api.put(f"/empresas/{b['id']}", headers=h, json={**CAMBIOS, "correo": correo})) == esperado, correo
     assert todo() == antes
-    assert api.put(f"/empresas/{b['id']}", headers=h, json={"nit": b["nit"]}).status_code == 200  # el suyo no es error
-    assert api.put(f"/empresas/{b['id']}", headers=h, json={"nit": "800111221-9"}).json()["nit"] == "800111221-9"  # ni cambiar solo el dígito
-
-
-def test_editar_el_mismo_nit_a_la_vez(api, h, monkeypatch):
-    """La segunda pasa la revisión previa y la frena la base: 400, no 500."""
-    a, b = creada(api, h), creada(api, h, **otra(1))
-    original, llamadas = services.validate_unique_nit, []
-
-    def primera_vez_no_ve_nada(*args, **kw):
-        llamadas.append(1)
-        if len(llamadas) > 1:
-            original(*args, **kw)
-    monkeypatch.setattr(services, "validate_unique_nit", primera_vez_no_ve_nada)
-    assert resultado(api.put(f"/empresas/{b['id']}", headers=h, json={"nit": a["nit"]})) == NIT_REPETIDO
-    assert api.get(f"/empresas/{b['id']}", headers=h).json()["nit"] == b["nit"]
+    assert api.put(f"/empresas/{b['id']}", headers=h, json={**CAMBIOS, "correo": b["correo"]}).status_code == 200  # el suyo no es error
 
 
 def test_una_empresa_sin_todos_los_datos_se_puede_completar(api, h):
@@ -255,8 +263,9 @@ def test_una_empresa_sin_todos_los_datos_se_puede_completar(api, h):
         e = Empresa(razon_social="Vieja", estado="activa")
         s.add(e); s.commit()
         i = e.id
-    assert api.get(f"/empresas/{i}", headers=h).json()["nit"] is None
-    assert api.put(f"/empresas/{i}", headers=h, json={"nit": "800111222-3"}).json()["nit"] == "800111222-3"
+    assert api.get(f"/empresas/{i}", headers=h).json()["telefono"] is None
+    r = api.put(f"/empresas/{i}", headers=h, json=CAMBIOS).json()
+    assert {c: r[c] for c in CAMBIOS} == CAMBIOS and r["nit"] is None  # el NIT no se pone desde aquí
 
 
 # ===== ELIMINAR =====
@@ -367,17 +376,17 @@ def test_no_borra_bodegas_ajenas(m):
 
 def test_si_aparece_una_factura_mientras_se_borra(m, monkeypatch):
     """La revisión previa no la ve: la base no deja borrar, no se borra nada y responde 400, no 500."""
-    original, llamadas = services.validate_se_puede_eliminar, []
+    original, llamadas = services.validar, []
 
-    def primera_vez_no_ve_nada(*args):
+    def primera_vez_no_ve_nada(*args, **kw):
         llamadas.append(1)
         if len(llamadas) > 1:
-            original(*args)
-    monkeypatch.setattr(services, "validate_se_puede_eliminar", primera_vez_no_ve_nada)
+            original(*args, **kw)
+    monkeypatch.setattr(services, "validar", primera_vez_no_ve_nada)
     antes = todo()
     assert resultado(m.pedir("admin", "DELETE", f"/empresas/{m.id['empresa X']}")) == FACTURAS
     assert todo() == antes
-    monkeypatch.setattr(services, "validate_se_puede_eliminar", lambda *a: None)  # ni la segunda revisión la ve
+    monkeypatch.setattr(services, "validar", lambda *a, **kw: None)  # ni la segunda revisión la ve
     r = m.pedir("admin", "DELETE", f"/empresas/{m.id['empresa X']}")
     assert resultado(r) == (400, {"detail": "La empresa cambió mientras se eliminaba. Intente de nuevo"})
     assert todo() == antes
@@ -401,9 +410,9 @@ def test_el_delete_bloquea_antes_de_revisar(m, monkeypatch):
     """Si revisara antes de bloquear, alguien podría agregarle datos entre la revisión y el borrado."""
     from app.modulos.empresas import queries
     x, pasos = m.id["empresa X"], []
-    bloquear, revisar = queries.bloquear, services.validate_se_puede_eliminar
+    bloquear, revisar = queries.bloquear, services.validar
     monkeypatch.setattr(queries, "bloquear", lambda db, i: (pasos.append(("bloquear", i)), bloquear(db, i))[1])
-    monkeypatch.setattr(services, "validate_se_puede_eliminar", lambda db, i: (pasos.append(("revisar", i)), revisar(db, i))[1])
+    monkeypatch.setattr(services, "validar", lambda db, **kw: (pasos.append(("revisar", kw["eliminar_id"])), revisar(db, **kw))[1])
     assert resultado(m.pedir("admin", "DELETE", f"/empresas/{x}")) == FACTURAS
     assert pasos == [("bloquear", x), ("revisar", x)]
 

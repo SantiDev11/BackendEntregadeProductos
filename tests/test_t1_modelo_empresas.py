@@ -39,6 +39,7 @@ def test_las_migraciones_dejan_la_misma_estructura_que_los_modelos(base_antes_de
     correr_sql(NUMERACION)  # T10
     correr_sql(RAIZ / "migraciones" / "010_desactivado_por_empresa.sql")  # suspensión en cascada
     correr_sql(RAIZ / "migraciones" / "011_desactivado_por_rol.sql")  # rol en cascada
+    correr_sql(RAIZ / "migraciones" / "012_auditoria_empresas.sql")  # creado_por y actualizado_por en empresas
     migrada = estructura()
     vaciar_base()
     Base.metadata.create_all(bind=engine)

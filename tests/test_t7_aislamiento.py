@@ -351,27 +351,41 @@ def test_el_cliente_ve_sus_facturas_de_cualquier_empresa_y_nada_mas(m):
 def panel(m, quien, **p):
     r = m.pedir(quien, "GET", "/estadisticas/resumen", **p)
     assert r.status_code == 200, r.text
-    return ({t["clave"]: t["valor"] for t in r.json()["tarjetas"]},
-            {s["clave"]: {d["etiqueta"]: d["valor"] for d in s["datos"]} for s in r.json()["series"]})
+    return r.json()
+
+
+def kpis(d):
+    return {k["clave"]: k["valor"] for k in d["kpis"]}
+
+
+def filas(d):
+    return sorted(tuple(f.values()) for f in d["desglose_principal"]["filas"])
 
 
 def test_estadisticas_por_empresa(m):
     x, y = m.id["empresa X"], m.id["empresa Y"]
-    comun = {"pendientes": 0, "rechazadas": 0}
-    t, s = panel(m, "X")
-    assert t == {**comun, "facturas": 2, "facturado": 300, "bodegueros": 2, "bodegas": 2, "tipos": 2}
-    assert s["por_bodega"] == {"Bodega C-bX": 100, "Bodega C-bX2": 200} and s["top_productos"] == {"Tipo bX": 1, "Tipo bX2": 1}
-    assert set(s) == {"por_estado", "por_fecha", "por_bodega", "top_productos"} and s["por_estado"]["Emitida"] == 2
-    t, s = panel(m, "Y")
-    assert t == {**comun, "facturas": 1, "facturado": 1000, "bodegueros": 1, "bodegas": 1, "tipos": 1} and s["por_bodega"] == {"Bodega C-bY": 1000}
-    assert panel(m, "bX")[0] == {**comun, "facturas": 1, "facturado": 100, "bodegas": 1, "tipos": 1}
-    assert panel(m, "bV")[0] == {**comun, "facturas": 1, "facturado": 5000, "bodegas": 1, "tipos": 1}
-    assert panel(m, "sin")[0] == {**comun, "facturas": 0, "facturado": 0, "bodegueros": 0, "bodegas": 0, "tipos": 0}
-    total = panel(m, "admin")[0]
-    assert (total["facturas"], total["facturado"], total["bodegas_activas"]) == (4, 6300, 4)
-    assert panel(m, "admin", empresa_id=x)[0] == {**comun, "facturas": 2, "facturado": 300, "usuarios_activos": 3, "bodegas_activas": 2}
-    assert panel(m, "admin", empresa_id=y)[0]["facturado"] == 1000
-    for quien in ("X", "Y", "bX", "bY", "bV", "c1", "sin"):
+    vacia = {"total_facturas": 0, "pendientes_cierre": 0, "tasa_aceptacion": 0, "tasa_rechazo": 0}
+    d = panel(m, "X")  # sus 2 facturas siguen emitidas
+    assert kpis(d) == {**vacia, "total_facturas": 2, "pendientes_cierre": 2}
+    assert filas(d) == [("Bodega C-bX", 1, 0, 0, "0.0%"), ("Bodega C-bX2", 1, 0, 0, "0.0%")]
+    assert {s["id"] for s in d["sucursales"]} == m.de("bodega", "bX", "bX2")
+    assert sorted(b["id"] for b in d["ranking_bodegueros"]) == sorted(m.de("usuario", "bX", "bX2"))
+    assert sorted(t["nombre"] for t in d["por_tipo"]) == ["Tipo bX", "Tipo bX2"]
+    d = panel(m, "Y")
+    assert kpis(d) == {**vacia, "total_facturas": 1, "pendientes_cierre": 1} and filas(d) == [("Bodega C-bY", 1, 0, 0, "0.0%")]
+    for b in ("bX", "bV"):  # bodeguero: solo lo que creó (bV, aunque no tenga empresa)
+        d = panel(m, b)
+        assert kpis(d) == {"por_despachar": 1, "sin_firma": 0, "completadas": 0, "rechazadas": 0} and filas(d) == [(f"Tipo {b}", 1, 0, 0)]
+    d = panel(m, "sin")
+    assert kpis(d) == vacia and filas(d) == [] and d["sucursales"] == []
+    d = panel(m, "admin")  # las facturas sin empresa cuentan en el total, pero no son de ninguna empresa del ranking
+    assert d["gobernanza"]["volumen_facturas"] == 4
+    assert [(e["id"], e["facturas"]) for e in d["ranking_empresas"]] == [(x, 2), (y, 1)]
+    d = panel(m, "admin", empresa_id=x)
+    assert d["gobernanza"]["volumen_facturas"] == 2 and [e["id"] for e in d["ranking_empresas"]] == [x]
+    assert d["gobernanza"]["empresas_activas"] == 2  # los totales de la plataforma no dependen del filtro
+    assert panel(m, "admin", empresa_id=y)["gobernanza"]["volumen_facturas"] == 1
+    for quien in ("X", "Y", "bX", "bY", "bV", "sin"):  # a quien no es admin (ni cliente) se le ignora empresa_id
         for e in (x, y):
             assert panel(m, quien, empresa_id=e) == panel(m, quien), quien
 
@@ -389,7 +403,9 @@ REVISADAS = {
     "crea en la empresa del token": {"POST /usuarios", "POST /bodegas", "POST /tipos", "POST /facturas"},
     "sin datos de empresas": {"GET /", "POST /login", "POST /refresh", "POST /register", "GET /me", "GET /solo-admin",
                               "GET /clientes/buscar", "GET /facturas/clientes"},  # los clientes no pertenecen a ninguna empresa
-    "solo admin": {"GET /empresas", "POST /empresas", "GET /empresas/{}", "PUT /empresas/{}", "DELETE /empresas/{}", "PATCH /empresas/{}/estado"},
+    "solo lo del token": {"PATCH /me", "PATCH /me/password"},  # el propio usuario, o la propia empresa en el rol empresa
+    "solo admin": {"GET /empresas", "POST /empresas", "GET /empresas/{}", "PUT /empresas/{}", "DELETE /empresas/{}", "PATCH /empresas/{}/estado",
+                   "PATCH /empresas/{}/contrasena"},
     "bloqueado al rol empresa": {"GET /permisos", "POST /permisos", "GET /permisos/{}", "PUT /permisos/{}", "DELETE /permisos/{}",
                                  "GET /roles", "POST /roles", "GET /roles/{}", "PUT /roles/{}", "DELETE /roles/{}", "PUT /roles/{}/permisos",
                                  "PATCH /roles/{}/estado"},

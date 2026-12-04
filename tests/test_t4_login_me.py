@@ -9,6 +9,7 @@ from app.modulos import Empresa, Usuario
 BASES = {"admin": ("admin@entrega.com", "Admin123*"), "bodeguero": ("bodeguero@entrega.com", "Bodega123*"),
          "cliente": ("cliente@entrega.com", "Cliente123*")}
 CLAVES_ANTERIORES = {"id", "nombre", "correo", "rol", "permisos"}
+CLAVES_PERFIL = {"tipo_documento", "numero_documento", "telefono", "direccion"}  # "Mi perfil"
 MOTIVO = "El NIT no coincide con el RUT"
 
 
@@ -71,7 +72,7 @@ def test_empresa_activa_en_login_y_me(api, con_empresa):
     eid = con_empresa("bodeguero", "activa")
     r = login(api, *BASES["bodeguero"])
     assert r.status_code == 200
-    assert r.json()["user"]["empresa"] == {"id": eid, "razon_social": "Andina S.A.S.", "estado": "activa"}
+    assert r.json()["user"]["empresa"] == {"id": eid, "razon_social": "Andina S.A.S.", "nit": "900123456-1", "estado": "activa"}
     assert me(api, r).json() == r.json()["user"]
 
 
@@ -81,7 +82,10 @@ def test_usuario_de_empresa_registrada_y_aprobada(api):
     with SessionLocal() as s:
         s.get(Empresa, r.json()["empresa"]["id"]).estado = "activa"; s.commit()
     u = login(api, "e@nueva.com", "Empresa123*").json()["user"]
-    assert u["rol"] == "empresa" and u["empresa"] == {"id": r.json()["empresa"]["id"], "razon_social": "Nueva S.A.", "estado": "activa"}
+    empresa = u["empresa"]  # el rol empresa recibe su empresa completa
+    assert u["rol"] == "empresa" and empresa.pop("fecha_registro") and empresa == {
+        "id": r.json()["empresa"]["id"], "razon_social": "Nueva S.A.", "nit": "800111222-3", "estado": "activa", "representante": "Ana",
+        "correo": "e@nueva.com", "telefono": "3001234567", "direccion": "C 1", "motivo_rechazo": None, "total_bodegas": 0, "total_bodegueros": 0}
 
 
 def test_me_refleja_los_cambios_sin_volver_a_entrar(api, con_empresa):
@@ -110,6 +114,6 @@ def test_sin_empresa_es_null(api, rol):
 def test_no_se_rompe_lo_que_ya_devolvia(api):
     r = login(api, *BASES["admin"])
     assert set(r.json()) == {"access_token", "refresh_token", "token_type", "user"}
-    assert set(r.json()["user"]) == CLAVES_ANTERIORES | {"empresa"}  # sin empresa_id ni empresa_nombre sueltos
+    assert set(r.json()["user"]) == CLAVES_ANTERIORES | CLAVES_PERFIL | {"empresa"}  # sin empresa_id ni empresa_nombre sueltos
     assert set(r.json()["user"]["permisos"][0]) == {"id", "nombre"}
     assert api.get("/me").status_code == 401

@@ -219,13 +219,13 @@ def test_si_fallan_los_permisos_no_queda_nada(api, monkeypatch):
 def test_dos_registros_al_mismo_tiempo(api, monkeypatch, base, cambios, mensaje):
     """El segundo pasa la revisión previa (aún no veía al primero) y lo frena la base: debe dar 400, no 500."""
     assert registrar(api, base).status_code == 201
-    antes, original, llamadas = cuenta(), services.validate_repetidos, []
+    antes, original, llamadas = cuenta(), services.validar, []
 
     def primera_vez_no_ve_nada(db, datos):
         llamadas.append(1)
         if len(llamadas) > 1:
             original(db, datos)
-    monkeypatch.setattr(services, "validate_repetidos", primera_vez_no_ve_nada)
+    monkeypatch.setattr(services, "validar", primera_vez_no_ve_nada)
     r = registrar(api, base, **cambios)
     assert (r.status_code, r.json()) == (400, {"detail": mensaje}) and cuenta() == antes
 

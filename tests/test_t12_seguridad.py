@@ -129,19 +129,21 @@ def test_la_cadena_completa_no_llega_a_admin(g):
 
 def test_lo_demas_lo_puede_seguir_haciendo(g):
     for rol in ("cliente", "bodeguero", "GERENTE"):
-        u = g.crear("/usuarios", "g", nuevo(g.rol[rol], f"{rol}@n.com".lower()))
+        empresa = {"empresa_id": g.id["empresa X"]} if rol == "bodeguero" else {}  # sin empresa propia, la indica (como el admin)
+        u = g.crear("/usuarios", "g", nuevo(g.rol[rol], f"{rol}@n.com".lower(), **empresa))
         assert g.pedir("g", "PUT", f"/usuarios/{u}", {"nombre": "Otro", "rol_id": g.rol["cliente"]}).status_code == 200
         assert g.pedir("g", "PUT", f"/usuarios/{u}/permisos", {"permisos_ids": [1]}).status_code == 200
         assert g.pedir("g", "DELETE", f"/usuarios/{u}").status_code == 204
 
 
 def test_el_admin_si_puede(g):
-    for rol in ("admin", "cliente"):
-        assert g.crear("/usuarios", "admin", nuevo(g.rol[rol], f"{rol}@n.com"))
+    creados = {rol: g.crear("/usuarios", "admin", nuevo(g.rol[rol], f"{rol}@n.com")) for rol in ("admin", "cliente")}
     i = g.id["usuario admin2"]
     assert g.pedir("admin", "PUT", f"/usuarios/{i}", {"nombre": "Otro", "contrasena": "Cambiada1*"}).status_code == 200
     assert g.pedir("admin", "PUT", f"/usuarios/{i}/permisos", {"permisos_ids": [1]}).status_code == 200
-    assert g.pedir("admin", "DELETE", f"/usuarios/{i}").status_code == 204
+    for admin in (i, creados["admin"]):  # ningún administrador se elimina, ni siquiera otro admin (se puede desactivar)
+        assert resultado(g.pedir("admin", "DELETE", f"/usuarios/{admin}")) == (400, {"detail": "El usuario administrador no se puede eliminar"})
+    assert g.pedir("admin", "DELETE", f"/usuarios/{creados['cliente']}").status_code == 204
     assert g.pedir("admin", "PUT", f"/roles/{g.rol['cliente']}", {"nombre": "cliente", "descripcion": "x"}).status_code == 200
 
 
