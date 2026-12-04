@@ -42,7 +42,7 @@ Devuelve las bodegas en páginas, con búsqueda por nombre y filtros.
 **Alcance:** el `admin` ve y maneja todas las bodegas (en el listado puede filtrar con `empresa_id`); una `empresa`, las de su empresa; cualquier otro usuario, solo las suyas (`bodeguero_id` = su id). Una bodega ajena le responde 404.
 
 **Parámetros (todos opcionales):**
-- `q`: busca bodegas cuyo nombre **contenga** el texto, sin distinguir mayúsculas (`central` encuentra "Bodega Central").
+- `q`: busca bodegas cuyo nombre **contenga** el texto, sin importar mayúsculas, tildes ni signos (`central` encuentra "Bodega Central").
 - `estado`: `true` solo activas, `false` solo inactivas. Si no se envía, devuelve todas.
 - `bodeguero_id`: **solo admin**, para ver las bodegas de un bodeguero. Para el bodeguero se ignora: siempre ve las suyas.
 - `page`: número de página, empieza en 1.
@@ -63,7 +63,7 @@ Devuelve las bodegas en páginas, con búsqueda por nombre y filtros.
     },
 )
 def listar_bodegas(
-    q: str | None = Query(None, description="Texto a buscar en el nombre (contiene, sin distinguir mayúsculas)."),
+    q: str | None = Query(None, description="Texto a buscar en el nombre (contiene, sin importar mayúsculas, tildes ni signos)."),
     estado: bool | None = Query(None, description="Filtra por estado: `true` activas, `false` inactivas. Si no se envía, devuelve todas."),
     bodeguero_id: int | None = Query(None, description="Solo admin: filtra por dueño. Para el bodeguero se ignora."),
     page: int = Query(1, ge=1, description="Número de página. Empieza en 1."),

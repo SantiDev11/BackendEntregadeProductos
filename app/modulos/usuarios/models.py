@@ -41,6 +41,14 @@ class Usuario(EstadoAuditoriaMixin, Base):
     rol = relationship("Rol")
     empresa = relationship("Empresa")
     permisos = relationship("Permiso", secondary=usuario_permisos, order_by="Permiso.id")  # permisos efectivos
+    # Bodegas que tiene a cargo (bodegas.bodeguero_id). Solo lectura: se asignan desde la bodega
+    bodegas_a_cargo = relationship("Bodega", primaryjoin="Usuario.id == foreign(Bodega.bodeguero_id)", order_by="Bodega.id",
+                                   viewonly=True)
+
+    @property
+    def bodega(self):
+        """La bodega que tiene a cargo (si tiene varias, la de menor id), o None."""
+        return self.bodegas_a_cargo[0] if self.bodegas_a_cargo else None
 
     @property
     def empresa_estado(self) -> str | None:

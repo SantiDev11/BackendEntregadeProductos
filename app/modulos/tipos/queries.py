@@ -6,6 +6,7 @@ from app.core.alcance import Alcance
 from app.modulos.bodegas.models import Bodega
 from app.modulos.facturas.models import OrdenDetalle
 from app.modulos.tipos.models import Tipo
+from app.modulos.comun.busqueda import coincide
 
 
 def obtener(db: Session, tipo_id: int) -> Tipo | None:
@@ -37,7 +38,7 @@ def listar(db: Session, alcance: Alcance, q: str | None, estado: bool | None, bo
     if bodega_id is not None:
         query = query.filter(Tipo.bodega_id == bodega_id)
     if q:
-        query = query.filter(Tipo.nombre.ilike(f"%{q}%"))  # contiene, sin distinguir mayúsculas
+        query = query.filter(coincide(q, Tipo.nombre))  # contiene, sin importar mayúsculas, tildes ni signos
     if estado is not None:
         query = query.filter(Tipo.estado == estado)  # si no viene, devuelve activos e inactivos
 

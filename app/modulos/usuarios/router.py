@@ -42,7 +42,7 @@ Devuelve los usuarios en páginas, con búsqueda por nombre o correo y filtros p
 **Permiso requerido:** `usuarios_view`. El rol `admin` siempre tiene acceso. Requiere `Authorization: Bearer <token>`.
 
 **Parámetros (todos opcionales):**
-- `q`: busca usuarios cuyo **nombre o correo** contenga el texto, sin distinguir mayúsculas
+- `q`: busca usuarios cuyo **nombre o correo** contenga el texto, sin importar mayúsculas, tildes ni signos
   (`entrega` encuentra "admin@entrega.com").
 - `estado`: `true` solo activos, `false` solo inactivos. Si no se envía, devuelve todos.
 - `rol`: solo los usuarios de ese rol, por **nombre** (por ejemplo `?rol=cliente`).
@@ -67,7 +67,7 @@ Devuelve los usuarios en páginas, con búsqueda por nombre o correo y filtros p
     },
 )
 def listar_usuarios(
-    q: str | None = Query(None, description="Texto a buscar en el nombre o el correo (contiene, sin distinguir mayúsculas)."),
+    q: str | None = Query(None, description="Texto a buscar en el nombre o el correo (contiene, sin importar mayúsculas, tildes ni signos)."),
     estado: bool | None = Query(None, description="Filtra por estado: `true` activos, `false` inactivos. Si no se envía, devuelve todos."),
     rol: str | None = Query(None, description="Filtra por nombre de rol, por ejemplo `cliente`. Si no se envía, devuelve todos."),
     rol_id: int | None = Query(None, description="Filtra por rol: solo los usuarios con ese `rol_id`. Si no se envía, devuelve todos."),

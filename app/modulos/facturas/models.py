@@ -9,6 +9,8 @@ from app.modulos.comun.mixins import EstadoAuditoriaMixin
 
 # Estados por los que pasa una orden (factura)
 ESTADOS_ORDEN = ["emitida", "entregada", "firmada", "rechazada", "recibida"]
+# Valores del filtro ?estado= de GET /facturas: cada estado, o "completada" (firmada + recibida)
+FILTRO_ESTADOS = {**{e: (e,) for e in ESTADOS_ORDEN}, "completada": ("firmada", "recibida")}
 
 
 class Orden(EstadoAuditoriaMixin, Base):

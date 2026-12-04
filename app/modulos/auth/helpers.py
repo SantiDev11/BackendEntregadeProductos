@@ -9,6 +9,7 @@ from app.modulos.empresas.models import Empresa
 from app.modulos.empresas.schemas import EmpresaResumen
 from app.modulos.roles.schemas import PermisoResumen
 from app.modulos.usuarios.models import Usuario
+from app.modulos.usuarios.schemas import BodegaAsignada
 
 
 def validar(db: Session | None = None, *, identificador: str | None = None, contrasena: str | None = None,
@@ -77,5 +78,6 @@ def usuario_salida(db: Session, usuario: Usuario) -> UserOut:
         telefono=usuario.telefono,
         direccion=usuario.direccion,
         empresa=empresa,
+        bodega=BodegaAsignada.model_validate(usuario.bodega) if usuario.bodega else None,
         permisos=[PermisoResumen.model_validate(p) for p in usuario.permisos],
     )

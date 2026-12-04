@@ -51,8 +51,9 @@ Devuelve las facturas en páginas, de la más reciente a la más antigua, con b�
 (de estas, nunca las `emitida`); cualquier otro usuario (bodeguero), solo las que creó. Si no es suya: **404**.
 
 **Parámetros (todos opcionales):**
-- `q`: busca en el **número** de la factura o en el **nombre del cliente** (contiene, sin distinguir mayúsculas).
-- `estado`: un solo valor: `emitida`, `entregada`, `firmada`, `rechazada` o `recibida`.
+- `q`: busca en el **número** de la factura, el **nombre del cliente** o la **razón social de la empresa** (contiene). No importan
+  mayúsculas, tildes ni signos de puntuación: `fe0001` encuentra `FE-0001`, `andina sas` encuentra `Distribuidora Andina S.A.S.`.
+- `estado`: un solo valor: `emitida`, `entregada`, `firmada`, `rechazada` o `recibida`, o `completada` (`firmada` + `recibida`).
 - `page`: número de página, empieza en 1.
 - `limit`: elementos por página, por defecto 10 y máximo 100.
 
@@ -66,8 +67,8 @@ Devuelve las facturas en páginas, de la más reciente a la más antigua, con b�
     },
 )
 def listar_facturas(
-    q: str | None = Query(None, description="Texto a buscar en el número o en el nombre del cliente."),
-    estado: str | None = Query(None, description="Filtra por estado: emitida, entregada, firmada, rechazada o recibida."),
+    q: str | None = Query(None, description="Texto a buscar en el número, el cliente o la empresa (sin importar mayúsculas, tildes ni signos)."),
+    estado: str | None = Query(None, description="Filtra por estado: emitida, entregada, firmada, rechazada, recibida o completada (firmada + recibida)."),
     page: int = Query(1, ge=1, description="Número de página. Empieza en 1."),
     limit: int = Query(10, ge=1, le=100, description="Elementos por página. Por defecto 10, máximo 100."),
     db: Session = Depends(get_db),

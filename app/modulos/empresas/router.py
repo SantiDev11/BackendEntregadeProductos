@@ -36,7 +36,7 @@ Devuelve las empresas en páginas, de la más reciente a la más antigua, con b�
 **Quién puede usarlo:** solo el rol `admin`. Requiere `Authorization: Bearer <token>`.
 
 **Parámetros (todos opcionales):**
-- `q`: busca en la razón social, el NIT o el correo (contiene, sin distinguir mayúsculas).
+- `q`: busca en la razón social, el NIT o el correo (contiene, sin importar mayúsculas, tildes ni signos).
 - `estado`: `pendiente`, `activa`, `rechazada` o `suspendida`. Si no se envía, devuelve todas.
 - `page`: número de página, empieza en 1.
 - `limit`: elementos por página, por defecto 10 y máximo 100.
@@ -47,7 +47,7 @@ Devuelve las empresas en páginas, de la más reciente a la más antigua, con b�
     responses={401: ERROR_401, 403: DOC_403, 422: DOC_422_LISTAR},
 )
 def listar_empresas(
-    q: str | None = Query(None, description="Texto a buscar en la razón social, el NIT o el correo."),
+    q: str | None = Query(None, description="Texto a buscar en la razón social, el NIT o el correo (sin importar mayúsculas, tildes ni signos)."),
     estado: str | None = Query(None, description="Filtra por estado: pendiente, activa, rechazada o suspendida."),
     page: int = Query(1, ge=1, description="Número de página. Empieza en 1."),
     limit: int = Query(10, ge=1, le=100, description="Elementos por página. Por defecto 10, máximo 100."),

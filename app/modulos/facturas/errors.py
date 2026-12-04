@@ -51,7 +51,7 @@ def tipos_inactivos():
 
 def estado_filtro_invalido():
     """422 del filtro ?estado= del listado (mismo formato que los 422 de FastAPI)."""
-    return error_422("estado", "debe ser emitida, entregada, firmada, rechazada o recibida", origen="query")
+    return error_422("estado", "debe ser emitida, entregada, firmada, rechazada, recibida o completada", origen="query")
 
 
 def fecha_vencimiento_obligatoria():
@@ -72,7 +72,7 @@ DOC_403_CLIENTE = respuesta_error(
 )
 DOC_422_LISTAR_FACTURAS = respuesta_error(
     "Algún parámetro de la consulta no es válido",
-    estado_invalido="estado: debe ser emitida, entregada, firmada, rechazada o recibida",
+    estado_invalido="estado: debe ser emitida, entregada, firmada, rechazada, recibida o completada",
     limit_maximo="limit: debe ser menor o igual a 100",
     page_minimo="page: debe ser mayor o igual a 1",
 )

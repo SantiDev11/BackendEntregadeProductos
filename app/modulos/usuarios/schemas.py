@@ -221,6 +221,17 @@ class UsuarioUpdate(BaseModel):
     )
 
 
+class BodegaAsignada(BaseModel):
+    """La bodega que el usuario tiene a cargo."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int = Field(examples=[113])
+    nombre: str = Field(examples=["Bodega Andina Sur"])
+
+
+BODEGA_ASIGNADA = ("Bodega que tiene a cargo `{id, nombre}`, o `null` si no tiene ninguna. Si tiene varias, la de menor `id`.")
+
+
 class UsuarioOut(BaseModel):
     """Usuario tal como se devuelve al frontend. Nunca incluye la contraseña ni su hash."""
     model_config = ConfigDict(
@@ -240,6 +251,7 @@ class UsuarioOut(BaseModel):
                 "empresa_id": 1,
                 "empresa_nombre": "Distribuidora Andina S.A.S.",
                 "empresa_estado": "activa",
+                "bodega": None,
                 "estado": True,
                 "creado_en": "2026-11-18T10:30:00",
                 "actualizado_en": "2026-11-18T10:30:00",
@@ -269,6 +281,7 @@ class UsuarioOut(BaseModel):
     empresa_estado: Optional[str] = Field(default=None, description="Estado de su empresa: `pendiente`, `activa`, `rechazada` o "
                                           "`suspendida`, o `null` si no tiene. Mientras no sea `activa`, no se puede activar.",
                                           examples=["activa"])
+    bodega: Optional[BodegaAsignada] = Field(default=None, description=BODEGA_ASIGNADA)
     estado: bool = Field(description="`true` = activo, `false` = inactivo (no puede iniciar sesión).", examples=[True])
     creado_en: datetime = Field(description="Fecha y hora de creación (la pone el servidor).",
                                 examples=["2026-11-18T10:30:00"])

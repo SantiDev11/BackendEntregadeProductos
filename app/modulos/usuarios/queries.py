@@ -8,6 +8,7 @@ from app.modulos.facturas.models import Orden
 from app.modulos.permisos.models import Permiso
 from app.modulos.roles.models import Rol
 from app.modulos.usuarios.models import Usuario
+from app.modulos.comun.busqueda import coincide
 
 
 def obtener(db: Session, usuario_id: int) -> Usuario | None:
@@ -55,8 +56,8 @@ def listar(db: Session, alcance: Alcance, q: str | None, estado: bool | None, ro
     if rol:
         query = query.join(Usuario.rol).filter(func.lower(Rol.nombre) == rol.strip().lower())
     if q:
-        # contiene, sin distinguir mayúsculas, en nombre o correo
-        query = query.filter(or_(Usuario.nombre.ilike(f"%{q}%"), Usuario.correo.ilike(f"%{q}%")))
+        # contiene, sin importar mayúsculas, tildes ni signos, en nombre o correo
+        query = query.filter(coincide(q, Usuario.nombre, Usuario.correo))
     if estado is not None:
         query = query.filter(Usuario.estado == estado)  # si no viene, devuelve activos e inactivos
     if rol_id is not None:
@@ -64,7 +65,8 @@ def listar(db: Session, alcance: Alcance, q: str | None, estado: bool | None, ro
 
     total = query.count()  # total que cumple los filtros, antes de paginar
     usuarios = (
-        query.options(joinedload(Usuario.rol), selectinload(Usuario.permisos))  # trae rol y permisos de una vez
+        # trae rol, permisos y bodegas a cargo de una vez
+        query.options(joinedload(Usuario.rol), selectinload(Usuario.permisos), selectinload(Usuario.bodegas_a_cargo))
         .order_by(Usuario.id)
         .offset((page - 1) * limit)
         .limit(limit)

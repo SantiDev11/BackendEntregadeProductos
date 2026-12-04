@@ -7,6 +7,7 @@ from app.modulos.empresas.models import Empresa
 from app.modulos.permisos.models import Permiso
 from app.modulos.roles.models import Rol
 from app.modulos.usuarios.models import Usuario, usuario_permisos
+from app.modulos.comun.busqueda import coincide
 
 
 def obtener(db: Session, rol_id: int) -> Rol | None:
@@ -26,7 +27,7 @@ def listar(db: Session, q: str | None, estado: bool | None, page: int, limit: in
     """Devuelve (total que cumple los filtros, roles de la página con sus permisos), ordenados por id."""
     query = db.query(Rol)
     if q:
-        query = query.filter(Rol.nombre.ilike(f"%{q}%"))  # contiene, sin distinguir mayúsculas
+        query = query.filter(coincide(q, Rol.nombre))  # contiene, sin importar mayúsculas, tildes ni signos
     if estado is not None:
         query = query.filter(Rol.estado == estado)  # si no viene, devuelve activos e inactivos
 

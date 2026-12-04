@@ -1,5 +1,4 @@
 # Validaciones y ayudas del módulo Estadísticas. Si algo no se cumple, lanzan el error de errors.py.
-import calendar
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -11,10 +10,6 @@ from app.modulos.estadisticas import errors, queries
 from app.modulos.estadisticas.schemas import AlertaOut, KpiOut, PuntoFechaOut
 
 MAX_DIAS_POR_DIA = 62  # hasta ~2 meses la serie va día por día; si el rango es mayor, va mes por mes
-
-
-def fin_de_mes(dia: date) -> date:
-    return dia.replace(day=calendar.monthrange(dia.year, dia.month)[1])
 
 
 # ===== FILTROS =====
@@ -46,14 +41,22 @@ def perfil_de(alcance: Alcance) -> str:
     return rol if rol in FILTROS else "bodeguero"
 
 
-def validar(db: Session, alcance: Alcance, perfil: str, f: Filtros, fecha_inicio: date | None,
-            fecha_fin: date | None) -> tuple[Filtros, date, date]:
+def validar(db: Session, alcance: Alcance, perfil: str, f: Filtros, fecha_inicio: str | None,
+            fecha_fin: str | None) -> tuple[Filtros, date | None, date | None]:
     """El único validador de Estadísticas. Devuelve (filtros, inicio, fin):
-    - El periodo completo (ver periodo()). 422 si `fecha_fin` es anterior a `fecha_inicio`.
+    - Las fechas pedidas (AAAA-MM-DD), o None si no llegan o llegan vacías (sin límite: todo el histórico). 422 si alguna
+      no es una fecha o si `fecha_fin` es anterior a `fecha_inicio`.
     - Solo los filtros que el perfil puede usar. 422 si el estado no es válido y 403 si una empresa pide una bodega
       que no es suya."""
-    inicio, fin = periodo(fecha_inicio, fecha_fin)
-    if fin < inicio:
+    fechas = {}
+    for campo, valor in (("fecha_inicio", fecha_inicio), ("fecha_fin", fecha_fin)):
+        valor = (valor or "").strip()
+        try:
+            fechas[campo] = date.fromisoformat(valor) if valor else None
+        except ValueError:
+            raise errors.fecha_invalida(campo) from None
+    inicio, fin = fechas["fecha_inicio"], fechas["fecha_fin"]
+    if inicio is not None and fin is not None and fin < inicio:
         raise errors.rango_invalido()
 
     f = replace(f, **{campo: None for campo in Filtros.__dataclass_fields__ if campo not in FILTROS[perfil]})
@@ -71,18 +74,15 @@ def validar(db: Session, alcance: Alcance, perfil: str, f: Filtros, fecha_inicio
 
 # ===== PERIODO =====
 
-def periodo(desde: date | None, hasta: date | None, hoy: date | None = None) -> tuple[date, date]:
-    """Completa el rango de fechas:
-    - Sin ninguna: el mes actual.
-    - Solo `desde`: hasta el fin de ese mes. Solo `hasta`: desde el inicio de ese mes."""
+def periodo(desde: date | None, hasta: date | None, primera: date | None, ultima: date | None,
+            hoy: date | None = None) -> tuple[date, date]:
+    """Las fechas que se informan en `periodo` y que recorre `serie_temporal`. Lo que no se pidió sale de las facturas:
+    sin `desde`, el día de la primera (`primera`); sin `hasta`, hoy (o el día de la última, si fuera posterior).
+    Sin facturas ni fechas, hoy."""
     hoy = hoy or date.today()
-    if desde is None and hasta is None:
-        desde, hasta = hoy.replace(day=1), fin_de_mes(hoy)
-    elif desde is None:
-        desde = hasta.replace(day=1)
-    elif hasta is None:
-        hasta = fin_de_mes(desde)
-    return desde, hasta
+    fin = hasta or max(hoy, ultima or hoy)
+    inicio = desde or min(primera or fin, fin)
+    return inicio, max(fin, inicio)
 
 
 def numero(valor) -> int | float:

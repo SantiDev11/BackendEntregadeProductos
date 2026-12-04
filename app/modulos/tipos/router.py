@@ -46,7 +46,7 @@ Devuelve los tipos en páginas, con búsqueda por nombre y filtros por estado y 
 {ALCANCE}
 
 **Parámetros (todos opcionales):**
-- `q`: busca tipos cuyo nombre **contenga** el texto, sin distinguir mayúsculas (`ali` encuentra "Alimentos").
+- `q`: busca tipos cuyo nombre **contenga** el texto, sin importar mayúsculas, tildes ni signos (`ali` encuentra "Alimentos").
 - `estado`: `true` solo activos, `false` solo inactivos. Si no se envía, devuelve todos.
 - `bodega_id`: solo los tipos de esa bodega. **Admin:** si no lo envía, ve todos (incluidos los que no tienen bodega).
   **Otros usuarios:** siempre ven solo los de sus bodegas; si envían una bodega que no es suya, la lista sale vacía.
@@ -68,7 +68,7 @@ Devuelve los tipos en páginas, con búsqueda por nombre y filtros por estado y 
     },
 )
 def listar_tipos(
-    q: str | None = Query(None, description="Texto a buscar en el nombre (contiene, sin distinguir mayúsculas)."),
+    q: str | None = Query(None, description="Texto a buscar en el nombre (contiene, sin importar mayúsculas, tildes ni signos)."),
     estado: bool | None = Query(None, description="Filtra por estado: `true` activos, `false` inactivos. Si no se envía, devuelve todos."),
     bodega_id: int | None = Query(None, description="Filtra por bodega. Los usuarios que no son admin solo ven las suyas."),
     page: int = Query(1, ge=1, description="Número de página. Empieza en 1."),

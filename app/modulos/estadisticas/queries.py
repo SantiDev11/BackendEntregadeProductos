@@ -16,19 +16,32 @@ from app.modulos.usuarios.models import Usuario
 
 # Grupos de estados de la factura (los mismos nombres que usa el filtro ?estado=)
 PENDIENTES, COMPLETADAS, RECHAZADAS = ("emitida", "entregada"), ("firmada", "recibida"), ("rechazada",)
+RECIBIDAS = ("recibida",)  # vendidas: lo facturado (total_facturado) solo suma estas
+ABIERTAS = ("emitida", "entregada", "firmada")  # sin cerrar: ni recibidas ni rechazadas (pendientes de las sucursales)
 GRUPOS = {"pendientes": PENDIENTES, "completadas": COMPLETADAS, "aceptadas": COMPLETADAS, "rechazadas": RECHAZADAS}
 SIN_EMPRESA = "Sin empresa"  # facturas anteriores a las empresas
 SIN_MOTIVO = "Sin motivo"  # rechazadas antes de que el motivo fuera obligatorio
 
 
-def condiciones_facturas(alcance: Alcance, desde: date, hasta: date) -> list:
-    """Facturas emitidas entre `desde` y `hasta` (ambos incluidos) que el usuario puede ver
-    (la misma regla de dueño de GET /facturas)."""
-    return [
-        Orden.fecha_emision >= datetime.combine(desde, time.min),
-        Orden.fecha_emision <= datetime.combine(hasta, time.max.replace(microsecond=0)),
-        *condiciones_visibles(alcance),
-    ]
+def fin_del_dia(dia: date) -> datetime:
+    return datetime.combine(dia, time.max.replace(microsecond=0))
+
+
+def condiciones_facturas(alcance: Alcance, desde: date | None, hasta: date | None) -> list:
+    """Facturas emitidas entre `desde` y `hasta` (ambos incluidos; el que sea None no limita) que el usuario puede ver
+    (la misma regla de dueño de GET /facturas). Sin ninguno: todo el histórico."""
+    condiciones = condiciones_visibles(alcance)
+    if desde is not None:
+        condiciones = [*condiciones, Orden.fecha_emision >= datetime.combine(desde, time.min)]
+    if hasta is not None:
+        condiciones = [*condiciones, Orden.fecha_emision <= fin_del_dia(hasta)]
+    return condiciones
+
+
+def rango_emision(db: Session, condiciones: list) -> tuple[date | None, date | None]:
+    """(día de la primera factura, día de la última) de las facturas del panel, o (None, None) si no hay."""
+    primera, ultima = db.execute(select(func.min(Orden.fecha_emision), func.max(Orden.fecha_emision)).where(*condiciones)).one()
+    return (primera.date() if primera else None), (ultima.date() if ultima else None)
 
 
 def conteo_por_estado(db: Session, condiciones: list) -> dict[str, int]:
@@ -49,7 +62,7 @@ def obtener_bodega(db: Session, bodega_id: int) -> Bodega | None:
     return db.get(Bodega, bodega_id)
 
 
-def condiciones_panel(alcance: Alcance, perfil: str, f, desde: date, hasta: date) -> list:
+def condiciones_panel(alcance: Alcance, perfil: str, f, desde: date | None, hasta: date | None) -> list:
     """Las facturas del panel: el periodo y lo que el usuario puede ver (condiciones_facturas) MÁS los filtros pedidos.
     Los filtros solo reducen: nunca abren algo fuera del alcance. `f` son los Filtros ya validados."""
     condiciones = condiciones_facturas(alcance, desde, hasta)
@@ -74,43 +87,61 @@ def _sumar(estados: tuple[str, ...]):
     return func.coalesce(func.sum(case((Orden.estado_orden.in_(estados), 1), else_=0)), 0)
 
 
+def _facturado():
+    """Suma en $ (total con IVA) de las facturas agrupadas que están recibidas (vendidas)."""
+    return func.coalesce(func.sum(case((Orden.estado_orden.in_(RECIBIDAS), Orden.total), else_=0)), 0)
+
+
 def _agrupadas(columna, condiciones: list):
-    """Subconsulta {clave, total, completadas, rechazadas} de las facturas, agrupadas por la columna."""
+    """Subconsulta {clave, total, completadas, rechazadas, recibidas, abiertas, facturado} de las facturas, agrupadas por
+    la columna."""
     return (select(columna.label("clave"), func.count(Orden.id).label("total"), _sumar(COMPLETADAS).label("completadas"),
-                   _sumar(RECHAZADAS).label("rechazadas")).where(*condiciones).group_by(columna).subquery())
+                   _sumar(RECHAZADAS).label("rechazadas"), _sumar(RECIBIDAS).label("recibidas"),
+                   _sumar(ABIERTAS).label("abiertas"), _facturado().label("facturado"))
+            .where(*condiciones).group_by(columna).subquery())
 
 
 # ===== ADMIN =====
 
-def por_empresa(db: Session, alcance: Alcance, condiciones: list, estado: str | None, limite: int = 10) -> list[tuple]:
-    """[(id, empresa, bodegas, facturas, completadas, rechazadas)]: las de más facturas primero, aunque no tengan ninguna."""
+def por_empresa(db: Session, alcance: Alcance, condiciones: list, estado: str | None) -> list[tuple]:
+    """[(id, empresa, bodegas, facturas, completadas, rechazadas, recibidas, facturado)] de todas las empresas, aunque no
+    tengan facturas: las de más facturas primero."""
     n = _agrupadas(Orden.empresa_id, condiciones)
     bodegas = select(func.count(Bodega.id)).where(Bodega.empresa_id == Empresa.id).correlate(Empresa).scalar_subquery()
     total = func.coalesce(n.c.total, 0)
     consulta = (select(Empresa.id, Empresa.razon_social, bodegas, total, func.coalesce(n.c.completadas, 0),
-                       func.coalesce(n.c.rechazadas, 0))
+                       func.coalesce(n.c.rechazadas, 0), func.coalesce(n.c.recibidas, 0), func.coalesce(n.c.facturado, 0))
                 .outerjoin(n, n.c.clave == Empresa.id).where(*alcance.condiciones(Empresa.id)))
     if estado is not None:
         consulta = consulta.where(Empresa.estado == estado)
-    return db.execute(consulta.order_by(total.desc(), Empresa.razon_social, Empresa.id).limit(limite)).all()
+    return db.execute(consulta.order_by(total.desc(), Empresa.razon_social, Empresa.id)).all()
 
 
-def empresas_por_estado(db: Session) -> dict[str, int]:
-    return dict(db.execute(select(Empresa.estado, func.count(Empresa.id)).group_by(Empresa.estado)).all())
+def empresas_por_estado(db: Session, hasta: date | None) -> dict[str, int]:
+    """{estado: empresas} de las registradas hasta ese día (None: todas). El estado es el de hoy."""
+    consulta = select(Empresa.estado, func.count(Empresa.id)).group_by(Empresa.estado)
+    if hasta is not None:
+        consulta = consulta.where(Empresa.creado_en <= fin_del_dia(hasta))
+    return dict(db.execute(consulta).all())
 
 
-def clientes_registrados(db: Session) -> int:
-    return db.scalar(select(func.count(Usuario.id)).join(Rol, Usuario.rol_id == Rol.id).where(Rol.nombre == "cliente"))
+def clientes_registrados(db: Session, hasta: date | None) -> int:
+    """Clientes registrados hasta ese día (None: todos)."""
+    consulta = select(func.count(Usuario.id)).join(Rol, Usuario.rol_id == Rol.id).where(Rol.nombre == "cliente")
+    if hasta is not None:
+        consulta = consulta.where(Usuario.creado_en <= fin_del_dia(hasta))
+    return db.scalar(consulta)
 
 
 # ===== EMPRESA =====
 
 def por_bodega(db: Session, alcance: Alcance, condiciones: list, bodega_id: int | None) -> list[tuple]:
-    """[(id, bodega, bodeguero a cargo, facturas, completadas, rechazadas)] de las bodegas de la empresa, aunque no tengan facturas."""
+    """[(id, bodega, bodeguero a cargo, facturas, completadas, rechazadas, abiertas)] de las bodegas de la empresa, aunque no
+    tengan facturas. Abiertas: ni recibidas ni rechazadas."""
     n = _agrupadas(Orden.bodega_id, condiciones)
     total = func.coalesce(n.c.total, 0)
     consulta = (select(Bodega.id, Bodega.nombre, Usuario.nombre, total, func.coalesce(n.c.completadas, 0),
-                       func.coalesce(n.c.rechazadas, 0))
+                       func.coalesce(n.c.rechazadas, 0), func.coalesce(n.c.abiertas, 0))
                 .outerjoin(Usuario, Bodega.bodeguero_id == Usuario.id)
                 .outerjoin(n, n.c.clave == Bodega.id).where(*alcance.condiciones(Bodega.empresa_id)))
     if bodega_id is not None:
@@ -131,9 +162,10 @@ def motivos_rechazo(db: Session, condiciones: list, limite: int = 5) -> tuple[li
 
 
 def por_bodeguero(db: Session, alcance: Alcance, condiciones: list, bodeguero_id: int | None) -> list[tuple]:
-    """[(id, nombre, facturas, completadas)] de los bodegueros de la empresa, aunque no hayan creado facturas."""
+    """[(id, nombre, facturas, completadas, facturado)] de los bodegueros de la empresa, aunque no hayan creado facturas."""
     n = _agrupadas(Orden.bodeguero_id, condiciones)
-    consulta = (select(Usuario.id, Usuario.nombre, func.coalesce(n.c.total, 0), func.coalesce(n.c.completadas, 0))
+    consulta = (select(Usuario.id, Usuario.nombre, func.coalesce(n.c.total, 0), func.coalesce(n.c.completadas, 0),
+                       func.coalesce(n.c.facturado, 0))
                 .join(Rol, Usuario.rol_id == Rol.id).outerjoin(n, n.c.clave == Usuario.id)
                 .where(Rol.nombre == "bodeguero", *alcance.condiciones(Usuario.empresa_id)))
     if bodeguero_id is not None:
@@ -152,13 +184,15 @@ def bodegas_a_cargo(db: Session, usuarios_ids: list[int]) -> dict[int, list[str]
     return a_cargo
 
 
-def unidades_por_tipo(db: Session, condiciones: list) -> list[tuple[str, object]]:
-    """[(tipo, unidades vendidas)] de mayor a menor, sin las facturas rechazadas. Las líneas sin tipo no cuentan."""
-    cantidad = func.sum(OrdenDetalle.cantidad)
-    return db.execute(select(Tipo.nombre, cantidad).select_from(OrdenDetalle)
-                      .join(Orden, OrdenDetalle.orden_id == Orden.id).join(Tipo, OrdenDetalle.tipo_id == Tipo.id)
-                      .where(*condiciones, Orden.estado_orden.not_in(RECHAZADAS))
-                      .group_by(Tipo.id, Tipo.nombre).order_by(cantidad.desc(), Tipo.nombre, Tipo.id)).all()
+def productos_facturados(db: Session, condiciones: list) -> list[tuple[str, object, object]]:
+    """[(producto, unidades, monto)] de las facturas recibidas (vendidas), del que más facturó al que menos. El producto es
+    el tipo de la línea; las líneas sin tipo se agrupan por su descripción. El monto es el total de las líneas (con IVA)."""
+    nombre = func.coalesce(Tipo.nombre, func.trim(OrdenDetalle.descripcion))
+    monto = func.sum(OrdenDetalle.total)
+    return db.execute(select(nombre, func.sum(OrdenDetalle.cantidad), monto).select_from(OrdenDetalle)
+                      .join(Orden, OrdenDetalle.orden_id == Orden.id).outerjoin(Tipo, OrdenDetalle.tipo_id == Tipo.id)
+                      .where(*condiciones, Orden.estado_orden.in_(RECIBIDAS))
+                      .group_by(OrdenDetalle.tipo_id, nombre).order_by(monto.desc(), nombre)).all()
 
 
 # ===== BODEGUERO =====

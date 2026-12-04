@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.alcance import Alcance
 from app.modulos.bodegas.models import Bodega
+from app.modulos.comun.busqueda import coincide
+from app.modulos.empresas.models import Empresa
 from app.modulos.facturas.emisor import PREFIJO_FACTURA, RESOLUCION
 from app.modulos.facturas.models import ConsecutivoFactura, Orden
 from app.modulos.roles.models import Rol
@@ -36,15 +38,17 @@ def condiciones_visibles(alcance: Alcance) -> list:
     return condiciones if alcance.ve_toda_la_empresa else [*condiciones, creadas]
 
 
-def listar(db: Session, alcance: Alcance, q: str | None, estado: str | None,
+def listar(db: Session, alcance: Alcance, q: str | None, estados: tuple[str, ...] | None,
            page: int, limit: int) -> tuple[int, list[Orden]]:
     """Devuelve (total que cumple los filtros, facturas de la página), de la más reciente a la más antigua.
-    Solo trae las facturas que el usuario puede ver según `alcance`."""
-    query = db.query(Orden).join(Orden.cliente).filter(*condiciones_visibles(alcance))
+    Solo trae las facturas que el usuario puede ver según `alcance`. `q` busca en el número, el cliente y la empresa
+    (sin importar mayúsculas, tildes ni signos); `estados`, los estados que se aceptan."""
+    query = (db.query(Orden).join(Orden.cliente).outerjoin(Empresa, Orden.empresa_id == Empresa.id)
+             .filter(*condiciones_visibles(alcance)))
     if q:
-        query = query.filter(or_(Orden.numero.ilike(f"%{q}%"), Usuario.nombre.ilike(f"%{q}%")))
-    if estado:
-        query = query.filter(Orden.estado_orden == estado)
+        query = query.filter(coincide(q, Orden.numero, Usuario.nombre, Empresa.razon_social))
+    if estados:
+        query = query.filter(Orden.estado_orden.in_(estados))
 
     total = query.count()  # total que cumple los filtros, antes de paginar
     ordenes = (

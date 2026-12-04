@@ -5,6 +5,7 @@ from app.core.errors import error_403, error_422
 # ===== MENSAJES =====
 
 MSG_RANGO_INVALIDO = "debe ser igual o posterior a fecha_inicio"
+MSG_FECHA_INVALIDA = "tiene un formato inválido"
 MSG_SIN_PERMISO = "No tiene permiso para esta acción"
 
 
@@ -13,6 +14,11 @@ MSG_SIN_PERMISO = "No tiene permiso para esta acción"
 def rango_invalido():
     """422 cuando `fecha_fin` es anterior a `fecha_inicio` (mismo formato que los 422 de FastAPI)."""
     return error_422("fecha_fin", MSG_RANGO_INVALIDO, origen="query")
+
+
+def fecha_invalida(campo: str):
+    """422 cuando `fecha_inicio` o `fecha_fin` no es una fecha AAAA-MM-DD (vacía sí se acepta: no limita)."""
+    return error_422(campo, MSG_FECHA_INVALIDA, origen="query")
 
 
 def estado_invalido(opciones):
@@ -30,7 +36,7 @@ def bodega_de_otra_empresa():
 
 DOC_422_RESUMEN = respuesta_error(
     "Algún parámetro de la consulta no es válido",
-    fecha_invalida="fecha_inicio: tiene un formato inválido",
+    fecha_invalida=f"fecha_inicio: {MSG_FECHA_INVALIDA}",
     rango_invalido=f"fecha_fin: {MSG_RANGO_INVALIDO}",
     estado_invalido="estado: debe ser todas, pendientes, completadas o rechazadas",
     id_invalido="bodega_id: tiene un formato inválido",

@@ -7,7 +7,7 @@ from app.modulos.facturas import errors, helpers, queries
 from app.modulos.empresas.models import Empresa
 from app.modulos.facturas.emisor import MONEDA
 from app.modulos.facturas.helpers import ahora, cargar_factura, get_factura_or_404, numerar, sellar, validar
-from app.modulos.facturas.models import ESTADOS_ORDEN, Orden
+from app.modulos.facturas.models import FILTRO_ESTADOS, Orden
 from app.modulos.facturas.pdf import generar_pdf
 from app.modulos.facturas.schemas import (FacturaCreate, FacturaPaginado, FacturaResumen, FacturaUpdate, FirmaIn,
                                           RechazoIn)
@@ -16,13 +16,15 @@ from app.modulos.usuarios.models import Usuario
 
 def listar_facturas(q: str | None, estado: str | None, page: int, limit: int, db: Session, alcance: Alcance):
     """Lista las facturas. El cliente solo ve las suyas (y no los borradores)."""
+    estados = None
     if estado is not None:
         estado = estado.strip().lower()
-        if estado not in ESTADOS_ORDEN:
+        if estado not in FILTRO_ESTADOS:
             raise errors.estado_filtro_invalido()
+        estados = FILTRO_ESTADOS[estado]  # "completada" = firmada + recibida
 
     # El dueño sale del token: admin todas, empresa las suyas, cliente las suyas, los demás solo las que crearon
-    total, ordenes = queries.listar(db, alcance, q=q, estado=estado, page=page, limit=limit)
+    total, ordenes = queries.listar(db, alcance, q=q, estados=estados, page=page, limit=limit)
     return FacturaPaginado(
         data=[FacturaResumen(**helpers.factura_resumen(o)) for o in ordenes],
         total=total, page=page, limit=limit,

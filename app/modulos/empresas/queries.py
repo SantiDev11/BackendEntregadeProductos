@@ -8,6 +8,7 @@ from app.modulos.facturas.models import ConsecutivoFactura, Orden, OrdenDetalle
 from app.modulos.roles.models import Rol
 from app.modulos.tipos.models import Tipo
 from app.modulos.usuarios.models import Usuario
+from app.modulos.comun.busqueda import coincide
 
 
 def cuenta_principal(db: Session, empresa_id: int) -> Usuario | None:
@@ -44,9 +45,9 @@ def listar(db: Session, q: str | None, estado: str | None, page: int, limit: int
     """Devuelve (total que cumple los filtros, empresas de la página), de la más reciente a la más antigua."""
     query = db.query(Empresa)
     if q:
-        texto = f"%{q}%"  # contiene, sin distinguir mayúsculas
-        query = query.filter(or_(Empresa.razon_social.ilike(texto), Empresa.correo.ilike(texto),
-                                 func.concat(Empresa.nit, "-", func.coalesce(Empresa.dv, "")).ilike(texto)))
+        # contiene, sin importar mayúsculas, tildes ni signos ("SAS" encuentra "S.A.S."; el NIT, con o sin guion)
+        query = query.filter(coincide(q, Empresa.razon_social, Empresa.correo,
+                                      func.concat(Empresa.nit, func.coalesce(Empresa.dv, ""))))
     if estado is not None:
         query = query.filter(Empresa.estado == estado)
 

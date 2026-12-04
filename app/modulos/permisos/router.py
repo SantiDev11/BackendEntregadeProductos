@@ -37,7 +37,7 @@ Devuelve los permisos en páginas, con búsqueda por nombre y filtro por estado.
 **Permiso requerido:** `permisos_view`. El rol `admin` siempre tiene acceso. Requiere `Authorization: Bearer <token>`.
 
 **Parámetros (todos opcionales):**
-- `q`: busca permisos cuyo nombre **contenga** el texto, sin distinguir mayúsculas (`orden` encuentra "crear_orden").
+- `q`: busca permisos cuyo nombre **contenga** el texto, sin importar mayúsculas, tildes ni signos (`orden` encuentra "crear_orden").
 - `estado`: `true` solo activos, `false` solo inactivos. Si no se envía, devuelve todos.
 - `page`: número de página, empieza en 1.
 - `limit`: elementos por página, por defecto 10 y máximo 100.
@@ -56,7 +56,7 @@ Devuelve los permisos en páginas, con búsqueda por nombre y filtro por estado.
     },
 )
 def listar_permisos(
-    q: str | None = Query(None, description="Texto a buscar en el nombre (contiene, sin distinguir mayúsculas)."),
+    q: str | None = Query(None, description="Texto a buscar en el nombre (contiene, sin importar mayúsculas, tildes ni signos)."),
     estado: bool | None = Query(None, description="Filtra por estado: `true` activos, `false` inactivos. Si no se envía, devuelve todos."),
     page: int = Query(1, ge=1, description="Número de página. Empieza en 1."),
     limit: int = Query(10, ge=1, le=100, description="Elementos por página. Por defecto 10, máximo 100."),

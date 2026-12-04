@@ -8,6 +8,7 @@ from app.modulos.facturas.models import Orden
 from app.modulos.roles.models import Rol
 from app.modulos.tipos.models import Tipo
 from app.modulos.usuarios.models import Usuario
+from app.modulos.comun.busqueda import coincide
 
 
 def obtener(db: Session, bodega_id: int) -> Bodega | None:
@@ -41,7 +42,7 @@ def listar(db: Session, alcance: Alcance, q: str | None, estado: bool | None, bo
     """Devuelve (total que cumple los filtros, bodegas de la página con su dueño), ordenadas por id."""
     query = db.query(Bodega).filter(*alcance.condiciones(Bodega.empresa_id))
     if q:
-        query = query.filter(Bodega.nombre.ilike(f"%{q}%"))  # contiene, sin distinguir mayúsculas
+        query = query.filter(coincide(q, Bodega.nombre))  # contiene, sin importar mayúsculas, tildes ni signos
     if estado is not None:
         query = query.filter(Bodega.estado == estado)  # si no viene, devuelve activas e inactivas
     if bodeguero_id is not None:

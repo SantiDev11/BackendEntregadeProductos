@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.modulos.permisos.models import Permiso
 from app.modulos.roles.models import rol_permiso
 from app.modulos.usuarios.models import usuario_permisos
+from app.modulos.comun.busqueda import coincide
 
 
 def obtener(db: Session, permiso_id: int) -> Permiso | None:
@@ -24,7 +25,7 @@ def listar(db: Session, q: str | None, estado: bool | None, page: int, limit: in
     """Devuelve (total que cumple los filtros, permisos de la página), ordenados por id."""
     query = db.query(Permiso)
     if q:
-        query = query.filter(Permiso.nombre.ilike(f"%{q}%"))  # contiene, sin distinguir mayúsculas
+        query = query.filter(coincide(q, Permiso.nombre))  # contiene, sin importar mayúsculas, tildes ni signos
     if estado is not None:
         query = query.filter(Permiso.estado == estado)  # si no viene, devuelve activos e inactivos
 
