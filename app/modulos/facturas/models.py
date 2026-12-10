@@ -1,16 +1,15 @@
 # Órdenes de entrega (la orden ES la factura) y sus líneas de detalle
 from sqlalchemy import (JSON, Column, Computed, Date, DateTime, ForeignKey, Integer, Numeric, String, Text,
                         UniqueConstraint, func, text)
-from sqlalchemy.dialects.mysql import LONGTEXT
 from sqlalchemy.orm import relationship
 
 from app.config.database import Base
 from app.modulos.comun.mixins import EstadoAuditoriaMixin
 
 # Estados por los que pasa una orden (factura)
-ESTADOS_ORDEN = ["emitida", "entregada", "firmada", "rechazada", "recibida"]
-# Valores del filtro ?estado= de GET /facturas: cada estado, o "completada" (firmada + recibida)
-FILTRO_ESTADOS = {**{e: (e,) for e in ESTADOS_ORDEN}, "completada": ("firmada", "recibida")}
+ESTADOS_ORDEN = ["pendiente", "completada", "rechazada"]
+# venta: para un cliente ocasional. traslado: entre dos bodegas de la misma empresa (sin cliente)
+TIPOS_FACTURA = ["venta", "traslado"]
 
 
 class Orden(EstadoAuditoriaMixin, Base):
@@ -39,15 +38,20 @@ class Orden(EstadoAuditoriaMixin, Base):
     forma_pago = Column(String(20), nullable=False, default="contado", server_default="contado")  # contado o credito
     medio_pago = Column(String(30), nullable=True)  # efectivo, transferencia, tarjeta...
 
-    # Relaciones: bodega que despacha, cliente que recibe (adquiriente) y bodeguero que emite
+    # Venta o traslado entre bodegas (TIPOS_FACTURA)
+    tipo_factura = Column(String(10), nullable=False, default="venta", server_default="venta")
+
+    # Relaciones: bodega que despacha, bodega que recibe (solo en los traslados) y bodeguero que emite
     bodega_id = Column(Integer, ForeignKey("bodegas.id"), nullable=False)  # bodega desde donde se despacha
-    cliente_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)  # usuario cliente (adquiriente)
+    bodega_destino_id = Column(Integer, ForeignKey("bodegas.id"), nullable=True)  # bodega que recibe el traslado (null en las ventas)
+    # Solo en facturas anteriores al cliente ocasional: el usuario cliente. Las nuevas solo llevan adquiriente_datos
+    cliente_id = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
     bodeguero_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)  # usuario que emite la factura
     empresa_id = Column(Integer, ForeignKey("empresas.id"), nullable=True)  # empresa que factura (null = anteriores)
 
     # Copias de los datos al momento de emitir (la factura no cambia si después se edita el cliente o las constantes)
     emisor_datos = Column(JSON, nullable=False)  # copia de EMISOR (app/core/emisor.py)
-    adquiriente_datos = Column(JSON, nullable=False)  # copia de los datos del cliente
+    adquiriente_datos = Column(JSON, nullable=False)  # datos del cliente ({} en los traslados)
 
     # Totales (los calcula el backend)
     subtotal = Column(Numeric(14, 2), nullable=False, default=0, server_default=text("0"))  # suma antes de descuentos e IVA
@@ -58,21 +62,19 @@ class Orden(EstadoAuditoriaMixin, Base):
     observaciones = Column(Text, nullable=True)  # notas libres de la factura
 
     # Estado del flujo de la factura (NO confundir con "estado", el booleano activo/inactivo del mixin)
-    estado_orden = Column(String(20), nullable=False, default="emitida", server_default="emitida", index=True)
+    estado_orden = Column(String(20), nullable=False, default="pendiente", server_default="pendiente", index=True)
 
     # Trazabilidad del flujo
-    fecha_entrega = Column(DateTime, nullable=True)  # cuándo el bodeguero la entregó al cliente
-    fecha_respuesta = Column(DateTime, nullable=True)  # cuándo el cliente la firmó o la rechazó
-    fecha_recepcion = Column(DateTime, nullable=True)  # cuándo el bodeguero recibió la factura firmada
-    motivo_rechazo = Column(String(255), nullable=True)  # por qué el cliente la rechazó
-    firma = Column(LONGTEXT, nullable=True)  # imagen de la firma del cliente en base64 (data URL)
+    fecha_respuesta = Column(DateTime, nullable=True)  # cuándo se completó o se rechazó
+    motivo_rechazo = Column(String(255), nullable=True)  # por qué se rechazó
 
     # Validación electrónica SIMULADA (no se envía a la DIAN)
     cufe = Column(String(128), nullable=True)  # código único de la factura (hash simulado)
     fecha_validacion = Column(DateTime, nullable=True)  # cuándo se generó la validación
 
-    # Relaciones con otros modelos (foreign_keys explícito porque hay dos FK a usuarios)
-    bodega = relationship("Bodega")
+    # Relaciones con otros modelos (foreign_keys explícito porque hay dos FK a usuarios y dos a bodegas)
+    bodega = relationship("Bodega", foreign_keys=[bodega_id])
+    bodega_destino = relationship("Bodega", foreign_keys=[bodega_destino_id])
     empresa = relationship("Empresa")
     cliente = relationship("Usuario", foreign_keys=[cliente_id])
     bodeguero = relationship("Usuario", foreign_keys=[bodeguero_id])
@@ -100,7 +102,8 @@ class OrdenDetalle(EstadoAuditoriaMixin, Base):
     id = Column(Integer, primary_key=True, index=True)
     orden_id = Column(Integer, ForeignKey("ordenes.id", ondelete="CASCADE"), nullable=False)  # orden a la que pertenece
     linea = Column(Integer, nullable=False)  # número de línea dentro de la factura (1, 2, 3...)
-    tipo_id = Column(Integer, ForeignKey("tipos.id"), nullable=True)  # tipo de producto (opcional)
+    tipo_id = Column(Integer, ForeignKey("tipos.id"), nullable=True)  # tipo del catálogo (null = producto libre)
+    producto_nombre = Column(String(100), nullable=True)  # nombre del producto al emitir: el del tipo, o el del producto libre
     descripcion = Column(String(255), nullable=False)  # descripción del producto
     unidad_medida = Column(String(20), nullable=False, default="UND", server_default="UND")  # unidad: UND, KG, CAJA...
 

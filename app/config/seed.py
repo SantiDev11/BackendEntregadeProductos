@@ -11,7 +11,6 @@ from app.core.security import hash_password
 ROLES = [
     ("admin", "Administra usuarios, roles y toda la aplicación"),
     ("bodeguero", "Gestiona bodegas, productos y entregas"),
-    ("cliente", "Consulta y recibe sus entregas"),
     ("empresa", "Gestiona los bodegueros, bodegas, productos y facturas de su empresa"),
 ]
 
@@ -26,18 +25,6 @@ BODEGUERO = {
     "nombre": "Bodeguero Prueba",
     "correo": "bodeguero@entrega.com",
     "contrasena": "Bodega123*",
-}
-
-# Cliente de prueba, con sus datos para facturar
-CLIENTE = {
-    "nombre": "Cliente Prueba",
-    "correo": "cliente@entrega.com",
-    "contrasena": "Cliente123*",
-    "tipo_documento": "CC",
-    "numero_documento": "1020304050",
-    "telefono": "3001234567",
-    "direccion": "Calle 10 # 20-30",
-    "ciudad": "Bogotá",
 }
 
 
@@ -87,7 +74,7 @@ def aplicar_plantillas(db, roles, permisos):
     """Agrega a la plantilla de cada rol los permisos que le falten (no quita los que ya tenga)."""
     for nombre_rol, nombres in PLANTILLAS.items():
         if nombre_rol not in roles:
-            continue  # migraciones viejas (002 y 004) sobre una base que aún no tiene ese rol
+            continue  # el rol cliente (retirado), o migraciones viejas sobre una base que aún no tiene ese rol
         rol = roles[nombre_rol]
         faltantes = [permisos[n] for n in nombres if permisos[n] not in rol.permisos]
         rol.permisos.extend(faltantes)
@@ -106,7 +93,7 @@ def crear_usuario(db, datos, rol):
     if documento and db.query(Usuario).filter(Usuario.numero_documento == documento).first():
         print(f"[omitido]    usuario '{datos['correo']}': otro usuario ya tiene el documento {documento}")
         return
-    # Campos adicionales del dict (por ejemplo, los datos para facturar del cliente)
+    # Campos adicionales del dict (por ejemplo, el documento o el teléfono)
     extras = {k: v for k, v in datos.items() if k not in ("nombre", "correo", "contrasena")}
     usuario = Usuario(
         nombre=datos["nombre"],
@@ -132,7 +119,6 @@ def main():
         aplicar_plantillas(db, roles, permisos)  # antes de crear usuarios: así heredan la plantilla
         crear_usuario(db, ADMIN, roles["admin"])
         crear_usuario(db, BODEGUERO, roles["bodeguero"])
-        crear_usuario(db, CLIENTE, roles["cliente"])
         db.commit()
         print("Seed terminado.")
     except Exception:

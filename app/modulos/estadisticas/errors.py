@@ -27,6 +27,11 @@ def estado_invalido(opciones):
     return error_422("estado", f"debe ser {', '.join(opciones[:-1])} o {opciones[-1]}", origen="query")
 
 
+def agrupacion_invalida(opciones):
+    """422 cuando `agrupar_por` no es dia, mes ni anio."""
+    return error_422("agrupar_por", f"debe ser {', '.join(opciones[:-1])} o {opciones[-1]}", origen="query")
+
+
 def bodega_de_otra_empresa():
     """403 cuando una empresa filtra por una bodega que no es suya (o que no existe: no se revela cuál de las dos)."""
     return error_403(MSG_SIN_PERMISO)
@@ -39,6 +44,7 @@ DOC_422_RESUMEN = respuesta_error(
     fecha_invalida=f"fecha_inicio: {MSG_FECHA_INVALIDA}",
     rango_invalido=f"fecha_fin: {MSG_RANGO_INVALIDO}",
     estado_invalido="estado: debe ser todas, pendientes, completadas o rechazadas",
+    agrupacion_invalida="agrupar_por: debe ser dia, mes o anio",
     id_invalido="bodega_id: tiene un formato inválido",
 )
 DOC_403_RESUMEN = respuesta_error("Sin el permiso, o una empresa filtra por una bodega que no es suya", sin_permiso=MSG_SIN_PERMISO)

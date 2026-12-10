@@ -76,7 +76,7 @@ def lo_que_impide_eliminar(db: Session, empresa_id: int) -> list[str]:
     usuarios, bodegas, tipos = _usuarios(empresa_id), _bodegas(empresa_id), _tipos(empresa_id)
     revisiones = [
         ("facturas", select(Orden.id).where(or_(Orden.empresa_id == empresa_id, Orden.bodega_id.in_(bodegas),
-                                                Orden.bodeguero_id.in_(usuarios), Orden.cliente_id.in_(usuarios)))),
+                                                Orden.bodega_destino_id.in_(bodegas), Orden.bodeguero_id.in_(usuarios), Orden.cliente_id.in_(usuarios)))),
         ("facturas", select(OrdenDetalle.id).where(OrdenDetalle.tipo_id.in_(tipos))),
         ("bodegas de otra empresa a cargo de sus usuarios",
          select(Bodega.id).where(Bodega.bodeguero_id.in_(usuarios), or_(Bodega.empresa_id.is_(None), Bodega.empresa_id != empresa_id))),

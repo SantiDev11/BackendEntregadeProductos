@@ -13,7 +13,6 @@ from app.modulos.bodegas import router as bodegas
 from app.modulos.permisos import router as permisos
 from app.modulos.roles import router as roles
 from app.modulos.usuarios import router as usuarios
-from app.modulos.clientes import router as clientes
 from app.modulos.facturas import router as facturas
 from app.modulos.estadisticas import router as estadisticas
 from app.core.errors import validation_exception_handler
@@ -38,9 +37,8 @@ TAGS = [
     {"name": "Permisos", "description": "Catálogo de permisos. Permisos `permisos_*`."},
     {"name": "Roles", "description": "CRUD de roles y su plantilla de permisos. Permisos `roles_*`."},
     {"name": "Usuarios", "description": "CRUD de usuarios y sus permisos (la contraseña nunca se devuelve). Permisos `usuarios_*`."},
-    {"name": "Clientes", "description": "Buscar el cliente al que se le va a facturar. Permiso `facturas_create`."},
-    {"name": "Facturas", "description": "Órdenes de entrega (la orden es la factura): borrador, entrega, firma o rechazo del cliente, recepción y PDF."},
-    {"name": "Estadísticas", "description": "Dashboard de estadísticas según el rol (admin, empresa, bodeguero o cliente). Permiso `estadisticas_view`."},
+    {"name": "Facturas", "description": "Ventas y traslados entre bodegas: crearlos, completarlos o rechazarlos, y su PDF. El `admin` solo los consulta."},
+    {"name": "Estadísticas", "description": "Dashboard de estadísticas según el rol (admin, empresa o bodeguero). Permiso `estadisticas_view`."},
     {"name": "Inicio", "description": "Comprobar que la API está funcionando."},
 ]
 
@@ -50,15 +48,15 @@ API para gestionar la **entrega de productos desde bodegas a clientes**, con **f
 
 **Qué hace:**
 - Cada bodega tiene su propio catálogo de **tipos de producto**.
-- El bodeguero crea una **factura** (orden de entrega) para un cliente, con sus líneas de productos. El servidor calcula
-  descuentos, IVA y totales, y le asigna número (`FE-0001`), CUFE simulado y QR.
-- La factura sigue este flujo: **emitida** → **entregada** al cliente → el cliente la **firma** (acepta) o la
-  **rechaza** con un motivo → el bodeguero la marca como **recibida**. En cualquier momento se puede descargar en **PDF**.
+- El bodeguero (o la empresa) crea una **factura**: una **venta**, con los datos del cliente y sus líneas de productos, o un
+  **traslado** a otra bodega de su empresa. Los productos salen del catálogo o se escriben libres. El servidor calcula descuentos, IVA y totales, y le asigna número (`FE-0001`), CUFE simulado y QR.
+- La factura nace **pendiente** y termina **completada** o **rechazada** (con un motivo). El traslado lo responde el bodeguero de
+  la bodega de destino. En cualquier momento se puede descargar en **PDF**.
 
 **Roles:**
-- **Admin:** gestiona todo (usuarios, roles, permisos, bodegas, tipos y facturas).
-- **Bodeguero:** maneja sus bodegas y sus tipos, y emite y entrega facturas. Solo ve las facturas que creó.
-- **Cliente:** ve sus facturas, las acepta con su firma o las rechaza.
+- **Admin:** gestiona empresas, usuarios, roles, permisos, bodegas y tipos. Las facturas solo las consulta y descarga.
+- **Empresa:** gestiona sus bodegueros, bodegas, tipos y facturas, y edita sus propios datos (`/me`).
+- **Bodeguero:** maneja sus bodegas y sus tipos, y emite facturas. Ve las que creó y los traslados hacia sus bodegas.
 
 **Seguridad:**
 - Para probar aquí: pulsa **Authorize**, escribe tu **correo** en *username* y tu **contraseña** en *password*
@@ -93,7 +91,6 @@ app.include_router(bodegas.router)
 app.include_router(permisos.router)
 app.include_router(roles.router)
 app.include_router(usuarios.router)
-app.include_router(clientes.router)
 app.include_router(facturas.router)
 app.include_router(estadisticas.router)
 

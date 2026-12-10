@@ -1,6 +1,6 @@
 # Datos de demostración del 4 de noviembre de 2026 a hoy: 10 productos (tipos) nuevos en cada bodega activa y de 20 a 24
-# facturas por día, repartidas por igual entre todas esas bodegas y entre los 5 estados.
-# Se ejecuta a mano con: python -m app.config.seed_demo_nov_dic   (sobre la base que ya tiene empresas, bodegas y clientes)
+# facturas por día, repartidas por igual entre todas esas bodegas y entre los 3 estados.
+# Se ejecuta a mano con: python -m app.config.seed_demo_nov_dic   (sobre la base que ya tiene empresas y bodegas)
 # Usa los mismos servicios de la API (validaciones, numeración por empresa, totales, CUFE y auditoría); solo se fijan las fechas.
 # Se suma a lo que ya haya en la base. Si ya se corrió (la primera bodega ya tiene sus 10 productos), no hace nada.
 import random
@@ -10,12 +10,12 @@ from unittest import mock
 
 import app.modulos  # noqa: F401  (registra todos los modelos)
 from app.config.database import SessionLocal
-from app.config.seed_demo import _firma_png
+from app.config.seed_demo import CLIENTES, datos_cliente
 from app.modulos.bodegas.models import Bodega
 from app.modulos.empresas.models import Empresa
 from app.modulos.facturas import services as facturas
 from app.modulos.facturas.models import Orden, OrdenDetalle
-from app.modulos.facturas.schemas import FacturaCreate, FirmaIn, RechazoIn
+from app.modulos.facturas.schemas import FacturaCreate, RechazoIn
 from app.modulos.roles.models import Rol
 from app.modulos.tipos import services as tipos
 from app.modulos.tipos.models import Tipo
@@ -24,7 +24,7 @@ from app.modulos.usuarios.models import Usuario
 
 DESDE = date(2026, 11, 4)  # un mes hacia atrás desde hoy; hasta hoy (nunca con fecha futura)
 POR_DIA = (20, 24)  # cuántas facturas se emiten cada día (al azar dentro del rango)
-ESTADOS = ["emitida", "entregada", "firmada", "rechazada", "recibida"]
+ESTADOS = ["pendiente", "completada", "rechazada"]
 
 # 10 productos por bodega, según su nombre: [(nombre, unidad, precio, IVA %)]. El nombre es el del tipo y la descripción
 # de la línea. Las bodegas que no estén aquí usan GENERICO
@@ -106,7 +106,7 @@ GENERICO = [("Caja de cartón", "UND", 2800, 19), ("Cinta de embalaje", "UND", 4
 OBSERVACIONES = [
     "Entregar en portería, horario de 8 a. m. a 12 m.", "Llamar al cliente media hora antes de llegar.",
     "Pedido semanal. Descargar por la entrada lateral.", "Cliente pide factura física además de la electrónica.",
-    "Pago contra entrega.", None, "Verificar cantidades con quien recibe antes de firmar.", None, None,
+    "Pago contra entrega.", None, "Verificar cantidades con quien recibe.", None, None,
 ]
 MOTIVOS_RECHAZO = [
     "Producto llegó en mal estado: empaques rotos y humedad en las cajas",
@@ -132,8 +132,8 @@ def _fechas_de_emision(azar: random.Random, ahora: datetime) -> list[datetime]:
 
 
 def _pasos(emision: datetime, ahora: datetime) -> list[datetime]:
-    """Fechas de crear, entregar, responder y recibir. Si no alcanzan antes de ahora (las más recientes), se acortan."""
-    desfases = [timedelta(0), timedelta(hours=3), timedelta(days=1, hours=4), timedelta(days=2, hours=2)]
+    """Fechas de crear y de completar o rechazar. Si no alcanzan antes de ahora (las más recientes), se acortan."""
+    desfases = [timedelta(0), timedelta(days=1, hours=4)]
     margen = ahora - timedelta(minutes=5) - emision
     if desfases[-1] > margen:
         desfases = [d * (margen / desfases[-1]) for d in desfases]
@@ -156,10 +156,8 @@ def main():
         # Bodegas activas de empresas activas
         lista = (db.query(Bodega).join(Bodega.empresa).filter(Bodega.estado.is_(True), Empresa.estado == "activa")
                  .order_by(Bodega.id).all())
-        clientes = [u.id for u in db.query(Usuario).join(Usuario.rol).filter(Rol.nombre == "cliente", Usuario.estado.is_(True))
-                    .order_by(Usuario.id)]
-        if not lista or not clientes:
-            print("Faltan bodegas activas o clientes activos: no se hizo nada.")
+        if not lista:
+            print("Faltan bodegas activas: no se hizo nada.")
             return
         primera = PRODUCTOS.get(lista[0].nombre, GENERICO)[0][0]
         if db.query(Tipo).filter(Tipo.bodega_id == lista[0].id, Tipo.nombre == primera).first():
@@ -183,14 +181,13 @@ def main():
 
         # Facturas: en orden de fecha (así la numeración de cada empresa sigue las fechas), las bodegas por turnos y los
         # estados también por turnos, corridos un puesto en cada vuelta para que cada bodega tenga de todos los estados
-        firma = _firma_png()
         ahora = datetime.now().replace(microsecond=0)
         n = len(bodegas_info)
         por_estado, por_dia, por_bodega = Counter(), Counter(), Counter()
         for i, emision in enumerate(_fechas_de_emision(azar, ahora)):
             bodega, emisor, productos = bodegas_info[i % n]
             estado = ESTADOS[(i + i // n) % len(ESTADOS)]
-            cliente = clientes[azar.randrange(len(clientes))]
+            cliente = azar.choice(CLIENTES)
 
             lineas = []
             for tipo_id, nombre, unidad, precio, iva in azar.sample(productos, k=azar.randint(1, 4)):
@@ -199,7 +196,7 @@ def main():
                                "descuento_porcentaje": azar.choice([0, 0, 0, 3, 5]), "iva_porcentaje": iva})
             credito = azar.random() < 0.35
             datos = FacturaCreate(
-                cliente_id=cliente, bodega_id=bodega.id, forma_pago="credito" if credito else "contado",
+                **datos_cliente(cliente), bodega_id=bodega.id, forma_pago="credito" if credito else "contado",
                 medio_pago="transferencia" if credito else azar.choice(["efectivo", "tarjeta", "transferencia"]),
                 fecha_vencimiento=(emision + timedelta(days=30)).date() if credito else None,
                 observaciones=azar.choice(OBSERVACIONES), detalle=lineas)
@@ -207,15 +204,11 @@ def main():
             pasos = iter(_pasos(emision, ahora))
             with mock.patch.object(facturas, "ahora", lambda: next(pasos)):
                 fid = facturas.crear_factura(datos, db, emisor)["id"]
-                if estado != "emitida":
-                    facturas.entregar_factura(fid, db, emisor)
-                if estado in ("firmada", "recibida"):
-                    facturas.aceptar_factura(FirmaIn(firma=firma), fid, db, db.get(Usuario, cliente))
+                if estado == "completada":
+                    facturas.completar_factura(fid, db, emisor)
                 if estado == "rechazada":
                     motivo = MOTIVOS_RECHAZO[por_estado["rechazada"] % len(MOTIVOS_RECHAZO)]
-                    facturas.rechazar_factura(RechazoIn(motivo_rechazo=motivo), fid, db, db.get(Usuario, cliente))
-                if estado == "recibida":
-                    facturas.recibir_factura(fid, db, emisor)
+                    facturas.rechazar_factura(RechazoIn(motivo_rechazo=motivo), fid, db, emisor)
             # La auditoría de la factura y sus líneas, con la misma fecha de emisión
             db.query(Orden).filter(Orden.id == fid).update({Orden.creado_en: emision})
             db.query(OrdenDetalle).filter(OrdenDetalle.orden_id == fid).update({OrdenDetalle.creado_en: emision})

@@ -2,24 +2,23 @@
 # Todas reciben `condiciones`: el periodo y el filtro de dueño (qué facturas puede contar el usuario).
 from datetime import date, datetime, time
 
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
 from app.core.alcance import Alcance
 from app.modulos.bodegas.models import Bodega
 from app.modulos.empresas.models import Empresa
 from app.modulos.facturas.models import Orden, OrdenDetalle
-from app.modulos.facturas.queries import condiciones_visibles
+from app.modulos.facturas.queries import condiciones_visibles, dato_cliente
 from app.modulos.roles.models import Rol
 from app.modulos.tipos.models import Tipo
 from app.modulos.usuarios.models import Usuario
 
-# Grupos de estados de la factura (los mismos nombres que usa el filtro ?estado=)
-PENDIENTES, COMPLETADAS, RECHAZADAS = ("emitida", "entregada"), ("firmada", "recibida"), ("rechazada",)
-RECIBIDAS = ("recibida",)  # vendidas: lo facturado (total_facturado) solo suma estas
-ABIERTAS = ("emitida", "entregada", "firmada")  # sin cerrar: ni recibidas ni rechazadas (pendientes de las sucursales)
-GRUPOS = {"pendientes": PENDIENTES, "completadas": COMPLETADAS, "aceptadas": COMPLETADAS, "rechazadas": RECHAZADAS}
-SIN_EMPRESA = "Sin empresa"  # facturas anteriores a las empresas
+# Estados de la factura
+PENDIENTE, COMPLETADA, RECHAZADA = "pendiente", "completada", "rechazada"
+GRUPOS = {"pendientes": PENDIENTE, "completadas": COMPLETADA, "rechazadas": RECHAZADA}  # valores del filtro ?estado=
+# Lo facturado: solo las ventas completadas (un traslado mueve productos, pero no es una venta)
+VENDIDA = and_(Orden.tipo_factura == "venta", Orden.estado_orden == COMPLETADA)
 SIN_MOTIVO = "Sin motivo"  # rechazadas antes de que el motivo fuera obligatorio
 
 
@@ -66,10 +65,6 @@ def condiciones_panel(alcance: Alcance, perfil: str, f, desde: date | None, hast
     """Las facturas del panel: el periodo y lo que el usuario puede ver (condiciones_facturas) MÁS los filtros pedidos.
     Los filtros solo reducen: nunca abren algo fuera del alcance. `f` son los Filtros ya validados."""
     condiciones = condiciones_facturas(alcance, desde, hasta)
-    if perfil == "cliente":
-        condiciones.append(Orden.cliente_id == alcance.usuario.id)  # solo las que son para él
-        if f.empresa_id is not None:
-            condiciones.append(Orden.empresa_id == f.empresa_id)
     if f.bodega_id is not None:
         condiciones.append(Orden.bodega_id == f.bodega_id)
     if f.bodeguero_id is not None:
@@ -78,39 +73,38 @@ def condiciones_panel(alcance: Alcance, perfil: str, f, desde: date | None, hast
         condiciones.append(Orden.detalles.any(OrdenDetalle.tipo_id == f.tipo_id))
     if f.estado is not None:
         condiciones.append(Orden.empresa_id.in_(select(Empresa.id).where(Empresa.estado == f.estado)) if perfil == "admin"
-                           else Orden.estado_orden.in_(GRUPOS[f.estado]))
+                           else Orden.estado_orden == GRUPOS[f.estado])
     return condiciones
 
 
-def _sumar(estados: tuple[str, ...]):
-    """Cuántas de las facturas agrupadas están en esos estados."""
-    return func.coalesce(func.sum(case((Orden.estado_orden.in_(estados), 1), else_=0)), 0)
+def _sumar(estado: str):
+    """Cuántas de las facturas agrupadas están en ese estado."""
+    return func.coalesce(func.sum(case((Orden.estado_orden == estado, 1), else_=0)), 0)
 
 
 def _facturado():
-    """Suma en $ (total con IVA) de las facturas agrupadas que están recibidas (vendidas)."""
-    return func.coalesce(func.sum(case((Orden.estado_orden.in_(RECIBIDAS), Orden.total), else_=0)), 0)
+    """Suma en $ (total con IVA) de las ventas completadas."""
+    return func.coalesce(func.sum(case((VENDIDA, Orden.total), else_=0)), 0)
 
 
 def _agrupadas(columna, condiciones: list):
-    """Subconsulta {clave, total, completadas, rechazadas, recibidas, abiertas, facturado} de las facturas, agrupadas por
-    la columna."""
-    return (select(columna.label("clave"), func.count(Orden.id).label("total"), _sumar(COMPLETADAS).label("completadas"),
-                   _sumar(RECHAZADAS).label("rechazadas"), _sumar(RECIBIDAS).label("recibidas"),
-                   _sumar(ABIERTAS).label("abiertas"), _facturado().label("facturado"))
+    """Subconsulta {clave, total, completadas, rechazadas, pendientes, facturado} de las facturas, agrupadas por la columna."""
+    return (select(columna.label("clave"), func.count(Orden.id).label("total"), _sumar(COMPLETADA).label("completadas"),
+                   _sumar(RECHAZADA).label("rechazadas"), _sumar(PENDIENTE).label("pendientes"),
+                   _facturado().label("facturado"))
             .where(*condiciones).group_by(columna).subquery())
 
 
 # ===== ADMIN =====
 
 def por_empresa(db: Session, alcance: Alcance, condiciones: list, estado: str | None) -> list[tuple]:
-    """[(id, empresa, bodegas, facturas, completadas, rechazadas, recibidas, facturado)] de todas las empresas, aunque no
-    tengan facturas: las de más facturas primero."""
+    """[(id, empresa, bodegas, facturas, completadas, rechazadas, facturado)] de todas las empresas, aunque no tengan
+    facturas: las de más facturas primero."""
     n = _agrupadas(Orden.empresa_id, condiciones)
     bodegas = select(func.count(Bodega.id)).where(Bodega.empresa_id == Empresa.id).correlate(Empresa).scalar_subquery()
     total = func.coalesce(n.c.total, 0)
     consulta = (select(Empresa.id, Empresa.razon_social, bodegas, total, func.coalesce(n.c.completadas, 0),
-                       func.coalesce(n.c.rechazadas, 0), func.coalesce(n.c.recibidas, 0), func.coalesce(n.c.facturado, 0))
+                       func.coalesce(n.c.rechazadas, 0), func.coalesce(n.c.facturado, 0))
                 .outerjoin(n, n.c.clave == Empresa.id).where(*alcance.condiciones(Empresa.id)))
     if estado is not None:
         consulta = consulta.where(Empresa.estado == estado)
@@ -125,23 +119,24 @@ def empresas_por_estado(db: Session, hasta: date | None) -> dict[str, int]:
     return dict(db.execute(consulta).all())
 
 
-def clientes_registrados(db: Session, hasta: date | None) -> int:
-    """Clientes registrados hasta ese día (None: todos)."""
-    consulta = select(func.count(Usuario.id)).join(Rol, Usuario.rol_id == Rol.id).where(Rol.nombre == "cliente")
+def clientes_atendidos(db: Session, hasta: date | None) -> int:
+    """Clientes distintos (por su documento) de las ventas hasta ese día (None: todas)."""
+    cliente = func.coalesce(dato_cliente("numero_documento"), dato_cliente("nombre"))
+    consulta = select(func.count(cliente.distinct())).where(Orden.tipo_factura == "venta")
     if hasta is not None:
-        consulta = consulta.where(Usuario.creado_en <= fin_del_dia(hasta))
+        consulta = consulta.where(Orden.fecha_emision <= fin_del_dia(hasta))
     return db.scalar(consulta)
 
 
 # ===== EMPRESA =====
 
 def por_bodega(db: Session, alcance: Alcance, condiciones: list, bodega_id: int | None) -> list[tuple]:
-    """[(id, bodega, bodeguero a cargo, facturas, completadas, rechazadas, abiertas)] de las bodegas de la empresa, aunque no
-    tengan facturas. Abiertas: ni recibidas ni rechazadas."""
+    """[(id, bodega, bodeguero a cargo, facturas, completadas, rechazadas, pendientes)] de las bodegas de la empresa, aunque
+    no tengan facturas. Un traslado cuenta en su bodega de origen."""
     n = _agrupadas(Orden.bodega_id, condiciones)
     total = func.coalesce(n.c.total, 0)
     consulta = (select(Bodega.id, Bodega.nombre, Usuario.nombre, total, func.coalesce(n.c.completadas, 0),
-                       func.coalesce(n.c.rechazadas, 0), func.coalesce(n.c.abiertas, 0))
+                       func.coalesce(n.c.rechazadas, 0), func.coalesce(n.c.pendientes, 0))
                 .outerjoin(Usuario, Bodega.bodeguero_id == Usuario.id)
                 .outerjoin(n, n.c.clave == Bodega.id).where(*alcance.condiciones(Bodega.empresa_id)))
     if bodega_id is not None:
@@ -153,7 +148,7 @@ def motivos_rechazo(db: Session, condiciones: list, limite: int = 5) -> tuple[li
     """([(motivo, cantidad)] de los más repetidos, total de rechazadas). Los motivos iguales se agrupan sin importar
     mayúsculas ni espacios al inicio o al final (la intercalación de MySQL no distingue mayúsculas)."""
     motivo = func.coalesce(func.nullif(func.trim(Orden.motivo_rechazo), ""), SIN_MOTIVO)
-    rechazadas = (*condiciones, Orden.estado_orden.in_(RECHAZADAS))
+    rechazadas = (*condiciones, Orden.estado_orden == RECHAZADA)
     cantidad = func.count(Orden.id)
     filas = db.execute(select(func.min(motivo), cantidad).where(*rechazadas).group_by(motivo)
                        .order_by(cantidad.desc(), func.min(motivo)).limit(limite)).all()
@@ -184,73 +179,55 @@ def bodegas_a_cargo(db: Session, usuarios_ids: list[int]) -> dict[int, list[str]
     return a_cargo
 
 
+def _producto():
+    """Nombre del producto de la línea: su tipo o, si es un producto libre, el nombre con el que se emitió."""
+    return func.coalesce(Tipo.nombre, OrdenDetalle.producto_nombre, func.trim(OrdenDetalle.descripcion))
+
+
 def productos_facturados(db: Session, condiciones: list) -> list[tuple[str, object, object]]:
-    """[(producto, unidades, monto)] de las facturas recibidas (vendidas), del que más facturó al que menos. El producto es
-    el tipo de la línea; las líneas sin tipo se agrupan por su descripción. El monto es el total de las líneas (con IVA)."""
-    nombre = func.coalesce(Tipo.nombre, func.trim(OrdenDetalle.descripcion))
+    """[(producto, unidades, monto)] de las ventas completadas, del que más facturó al que menos. El producto es el tipo de
+    la línea; los productos libres se agrupan por su nombre. El monto es el total de las líneas (con IVA)."""
+    nombre = _producto()
     monto = func.sum(OrdenDetalle.total)
     return db.execute(select(nombre, func.sum(OrdenDetalle.cantidad), monto).select_from(OrdenDetalle)
                       .join(Orden, OrdenDetalle.orden_id == Orden.id).outerjoin(Tipo, OrdenDetalle.tipo_id == Tipo.id)
-                      .where(*condiciones, Orden.estado_orden.in_(RECIBIDAS))
+                      .where(*condiciones, VENDIDA)
                       .group_by(OrdenDetalle.tipo_id, nombre).order_by(monto.desc(), nombre)).all()
 
 
 # ===== BODEGUERO =====
 
 def por_tipo(db: Session, condiciones: list, tipo_id: int | None) -> list[tuple]:
-    """[(tipo, facturas, completadas, rechazadas)]: cada factura cuenta una vez por tipo, aunque lo repita en sus líneas."""
-    def facturas(estados):
-        return func.count(case((Orden.estado_orden.in_(estados), Orden.id)).distinct())
+    """[(producto, facturas, completadas, rechazadas)], también los libres: cada factura cuenta una vez por producto, aunque
+    lo repita en sus líneas."""
+    def facturas(estado):
+        return func.count(case((Orden.estado_orden == estado, Orden.id)).distinct())
 
-    total = func.count(Orden.id.distinct())
-    consulta = (select(Tipo.nombre, total, facturas(COMPLETADAS), facturas(RECHAZADAS)).select_from(OrdenDetalle)
-                .join(Orden, OrdenDetalle.orden_id == Orden.id).join(Tipo, OrdenDetalle.tipo_id == Tipo.id).where(*condiciones))
+    total, nombre = func.count(Orden.id.distinct()), _producto()
+    consulta = (select(nombre, total, facturas(COMPLETADA), facturas(RECHAZADA)).select_from(OrdenDetalle)
+                .join(Orden, OrdenDetalle.orden_id == Orden.id).outerjoin(Tipo, OrdenDetalle.tipo_id == Tipo.id)
+                .where(*condiciones))
     if tipo_id is not None:
-        consulta = consulta.where(Tipo.id == tipo_id)
-    return db.execute(consulta.group_by(Tipo.id, Tipo.nombre).order_by(total.desc(), Tipo.nombre, Tipo.id)).all()
+        consulta = consulta.where(OrdenDetalle.tipo_id == tipo_id)
+    return db.execute(consulta.group_by(OrdenDetalle.tipo_id, nombre).order_by(total.desc(), nombre)).all()
 
 
 def ultimas_rechazadas(db: Session, condiciones: list, limite: int = 5) -> list[tuple]:
-    """[(id, número, cliente, motivo, fecha del rechazo)], de la más reciente a la más antigua."""
+    """[(id, número, cliente o None si es un traslado, motivo, fecha del rechazo)], de la más reciente a la más antigua."""
     fecha = func.coalesce(Orden.fecha_respuesta, Orden.fecha_emision)
-    return db.execute(select(Orden.id, Orden.numero, Usuario.nombre, Orden.motivo_rechazo, fecha)
-                      .join(Usuario, Orden.cliente_id == Usuario.id)
-                      .where(*condiciones, Orden.estado_orden.in_(RECHAZADAS))
+    return db.execute(select(Orden.id, Orden.numero, dato_cliente("nombre"), Orden.motivo_rechazo, fecha)
+                      .where(*condiciones, Orden.estado_orden == RECHAZADA)
                       .order_by(fecha.desc(), Orden.id.desc()).limit(limite)).all()
-
-
-# ===== CLIENTE =====
-
-def por_proveedora(db: Session, condiciones: list) -> list[tuple]:
-    """[(id, empresa, nit, dv, facturas, aceptadas, rechazadas)] de las empresas que le facturaron al cliente."""
-    total = func.count(Orden.id)
-    return db.execute(select(Orden.empresa_id, func.coalesce(Empresa.razon_social, SIN_EMPRESA), Empresa.nit, Empresa.dv,
-                             total, _sumar(COMPLETADAS), _sumar(RECHAZADAS))
-                      .select_from(Orden).outerjoin(Empresa, Orden.empresa_id == Empresa.id).where(*condiciones)
-                      .group_by(Orden.empresa_id, Empresa.razon_social, Empresa.nit, Empresa.dv)
-                      .order_by(total.desc(), Empresa.razon_social)).all()
-
-
-def ultimos_movimientos(db: Session, condiciones: list, limite: int = 5) -> list[tuple]:
-    """[(id, número, empresa, estado, fecha del último cambio)], del más reciente al más antiguo. Los cambios siguen el
-    orden emisión -> entrega -> respuesta -> recepción, así que la primera fecha que exista de atrás hacia adelante es la última."""
-    fecha = func.coalesce(Orden.fecha_recepcion, Orden.fecha_respuesta, Orden.fecha_entrega, Orden.fecha_emision)
-    return db.execute(select(Orden.id, Orden.numero, func.coalesce(Empresa.razon_social, SIN_EMPRESA), Orden.estado_orden, fecha)
-                      .outerjoin(Empresa, Orden.empresa_id == Empresa.id).where(*condiciones)
-                      .order_by(fecha.desc(), Orden.id.desc()).limit(limite)).all()
-
-
-def empresas_proveedoras(db: Session, condiciones: list) -> int:
-    return db.scalar(select(func.count(Orden.empresa_id.distinct())).where(*condiciones))
 
 
 # ===== COMÚN =====
 
-def por_dia(db: Session, condiciones: list) -> dict[date, tuple[int, int]]:
-    """{día de emisión: (completadas, rechazadas)}."""
+def por_dia(db: Session, condiciones: list) -> dict[date, tuple]:
+    """{día de emisión: (facturas, completadas, rechazadas, facturado)}."""
     dia = func.date(Orden.fecha_emision)
-    filas = db.execute(select(dia, _sumar(COMPLETADAS), _sumar(RECHAZADAS)).where(*condiciones).group_by(dia)).all()
-    return {d: (int(c), int(r)) for d, c, r in filas}
+    filas = db.execute(select(dia, func.count(Orden.id), _sumar(COMPLETADA), _sumar(RECHAZADA), _facturado())
+                       .where(*condiciones).group_by(dia)).all()
+    return {d: (int(n), int(c), int(r), facturado) for d, n, c, r, facturado in filas}
 
 
 # ===== OPCIONES DE LOS FILTROS =====
@@ -258,13 +235,6 @@ def por_dia(db: Session, condiciones: list) -> dict[date, tuple[int, int]]:
 
 def opciones_empresas(db: Session) -> list[tuple]:
     return db.execute(select(Empresa.id, Empresa.razon_social).order_by(Empresa.razon_social, Empresa.id)).all()
-
-
-def opciones_proveedoras(db: Session, alcance: Alcance) -> list[tuple]:
-    """Las empresas que ya le facturaron al cliente (sin contar los borradores, que no ve)."""
-    suyas = select(Orden.empresa_id).where(*condiciones_visibles(alcance), Orden.cliente_id == alcance.usuario.id)
-    return db.execute(select(Empresa.id, Empresa.razon_social).where(Empresa.id.in_(suyas))
-                      .order_by(Empresa.razon_social, Empresa.id)).all()
 
 
 def opciones_bodegas(db: Session, alcance: Alcance) -> list[tuple]:

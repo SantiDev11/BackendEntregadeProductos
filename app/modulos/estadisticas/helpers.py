@@ -9,20 +9,20 @@ from app.core.alcance import Alcance
 from app.modulos.estadisticas import errors, queries
 from app.modulos.estadisticas.schemas import AlertaOut, KpiOut, PuntoFechaOut
 
-MAX_DIAS_POR_DIA = 62  # hasta ~2 meses la serie va día por día; si el rango es mayor, va mes por mes
+MAX_DIAS_POR_DIA = 62  # sin ?agrupar_por=, hasta ~2 meses la serie va día por día; si el rango es mayor, mes por mes
+AGRUPACIONES = ("dia", "mes", "anio")  # valores de ?agrupar_por=
 
 
 # ===== FILTROS =====
 
 # Qué filtros acepta cada perfil; los demás se ignoran (el alcance siempre sale del token)
 FILTROS = {"admin": ("empresa_id", "estado"), "empresa": ("bodega_id", "bodeguero_id", "tipo_id"),
-           "bodeguero": ("tipo_id", "estado"), "cliente": ("empresa_id", "estado")}
+           "bodeguero": ("tipo_id", "estado")}
 
 # Valores de ?estado= en cada perfil. Para el admin es el estado de la EMPRESA; para los demás agrupa los de la factura
 TODAS = "todas"
 ESTADOS = {"admin": (TODAS, "activa", "pendiente", "suspendida", "rechazada"),
-           "bodeguero": (TODAS, "pendientes", "completadas", "rechazadas"),
-           "cliente": (TODAS, "pendientes", "aceptadas", "rechazadas")}
+           "bodeguero": (TODAS, "pendientes", "completadas", "rechazadas")}
 
 
 @dataclass(frozen=True)
@@ -42,12 +42,13 @@ def perfil_de(alcance: Alcance) -> str:
 
 
 def validar(db: Session, alcance: Alcance, perfil: str, f: Filtros, fecha_inicio: str | None,
-            fecha_fin: str | None) -> tuple[Filtros, date | None, date | None]:
-    """El único validador de Estadísticas. Devuelve (filtros, inicio, fin):
+            fecha_fin: str | None, agrupar_por: str | None) -> tuple[Filtros, date | None, date | None, str | None]:
+    """El único validador de Estadísticas. Devuelve (filtros, inicio, fin, agrupación):
     - Las fechas pedidas (AAAA-MM-DD), o None si no llegan o llegan vacías (sin límite: todo el histórico). 422 si alguna
       no es una fecha o si `fecha_fin` es anterior a `fecha_inicio`.
     - Solo los filtros que el perfil puede usar. 422 si el estado no es válido y 403 si una empresa pide una bodega
-      que no es suya."""
+      que no es suya.
+    - Cómo se agrupa `serie_temporal` (dia, mes o anio), o None si no llega (lo decide el largo del periodo). 422 si es otra."""
     fechas = {}
     for campo, valor in (("fecha_inicio", fecha_inicio), ("fecha_fin", fecha_fin)):
         valor = (valor or "").strip()
@@ -69,7 +70,11 @@ def validar(db: Session, alcance: Alcance, perfil: str, f: Filtros, fecha_inicio
         bodega = queries.obtener_bodega(db, f.bodega_id)
         if bodega is None or not alcance.incluye(bodega):
             raise errors.bodega_de_otra_empresa()
-    return f, inicio, fin
+
+    agrupacion = (agrupar_por or "").strip().lower() or None
+    if agrupacion is not None and agrupacion not in AGRUPACIONES:
+        raise errors.agrupacion_invalida(AGRUPACIONES)
+    return f, inicio, fin, agrupacion
 
 
 # ===== PERIODO =====
@@ -110,23 +115,35 @@ def efectividad(completadas: int, total: int) -> str:
     return f"{porcentaje(completadas, total)}%"
 
 
-def dias_o_meses(desde: date, hasta: date) -> list[date]:
-    """Los días del periodo o, si es de más de 62 días, el primer día de cada mes."""
-    if (hasta - desde).days < MAX_DIAS_POR_DIA:
+def agrupacion_de(desde: date, hasta: date) -> str:
+    """Cómo se agrupa la serie si no se pide: por día o, si el periodo es largo, por mes."""
+    return "dia" if (hasta - desde).days < MAX_DIAS_POR_DIA else "mes"
+
+
+def inicio_del_grupo(dia: date, agrupacion: str) -> date:
+    """El día con el que se identifica su grupo: él mismo, el primero del mes o el primero del año."""
+    return {"dia": dia, "mes": dia.replace(day=1), "anio": dia.replace(month=1, day=1)}[agrupacion]
+
+
+def grupos(desde: date, hasta: date, agrupacion: str) -> list[date]:
+    """Todos los días, meses o años del periodo (el primer día de cada uno)."""
+    if agrupacion == "dia":
         return [desde + timedelta(days=i) for i in range((hasta - desde).days + 1)]
+    if agrupacion == "anio":
+        return [date(a, 1, 1) for a in range(desde.year, hasta.year + 1)]
     meses = range(desde.year * 12 + desde.month - 1, hasta.year * 12 + hasta.month)
     return [date(m // 12, m % 12 + 1, 1) for m in meses]
 
 
-def serie_temporal(por_dia: dict[date, tuple[int, int]], desde: date, hasta: date) -> list[PuntoFechaOut]:
-    """Completadas y rechazadas por día (o por mes si el periodo es largo), con 0 donde no hay."""
-    por_mes = (hasta - desde).days >= MAX_DIAS_POR_DIA
-    puntos = {d: [0, 0] for d in dias_o_meses(desde, hasta)}
-    for dia, (completadas, rechazadas) in por_dia.items():
-        punto = puntos[dia.replace(day=1) if por_mes else dia]
-        punto[0] += completadas
-        punto[1] += rechazadas
-    return [PuntoFechaOut(fecha=d, completadas=c, rechazadas=r) for d, (c, r) in puntos.items()]
+def serie_temporal(por_dia: dict[date, tuple], desde: date, hasta: date, agrupacion: str) -> list[PuntoFechaOut]:
+    """Facturas, completadas, rechazadas y facturado de cada día, mes o año del periodo, con 0 donde no hay."""
+    puntos = {d: [0, 0, 0, Decimal(0)] for d in grupos(desde, hasta, agrupacion)}
+    for dia, valores in por_dia.items():
+        punto = puntos[inicio_del_grupo(dia, agrupacion)]
+        for i, valor in enumerate(valores):
+            punto[i] += valor
+    return [PuntoFechaOut(fecha=d, facturas=n, completadas=c, rechazadas=r, total_facturado=numero(f))
+            for d, (n, c, r, f) in puntos.items()]
 
 
 def alertas(filas) -> list[AlertaOut]:

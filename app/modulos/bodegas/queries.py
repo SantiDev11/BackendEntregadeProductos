@@ -1,5 +1,5 @@
 # Consultas a la base de datos del módulo Bodegas
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.alcance import Alcance
@@ -60,8 +60,8 @@ def listar(db: Session, alcance: Alcance, q: str | None, estado: bool | None, bo
 
 
 def tiene_facturas(db: Session, bodega_id: int) -> bool:
-    """True si alguna factura sale de esta bodega."""
-    return db.query(Orden).filter(Orden.bodega_id == bodega_id).first() is not None
+    """True si alguna factura sale de esta bodega o es un traslado hacia ella."""
+    return db.query(Orden).filter(or_(Orden.bodega_id == bodega_id, Orden.bodega_destino_id == bodega_id)).first() is not None
 
 
 def soltar_tipos(db: Session, bodega_id: int, por: int) -> None:

@@ -205,9 +205,8 @@ Activa o desactiva el rol sin tocar sus demás datos. Es lo mismo que enviar sol
 - **Reactivarlo devuelve a activo solo a los que desactivó el rol.** Los que estaban inactivos desde antes siguen así; los de una
   empresa que no está activa siguen inactivos hasta que se reactive la empresa. Sus bodegas no vuelven solas.
 - El rol `admin` **no se puede desactivar** (400), ni el **propio rol** de quien hace el cambio (400). Los demás roles base sí
-  (¡ojo: desactivar `cliente` deja sin acceso a todos los clientes!):
-  - `cliente` inactivo: `POST /register` de clientes da 400, y nadie puede crear clientes.
-  - `empresa` inactivo: `POST /register` de empresas y `POST /empresas` dan 400.
+  (el rol `cliente` está retirado y queda inactivo):
+  - `empresa` inactivo: `POST /register` y `POST /empresas` dan 400.
   - `bodeguero` inactivo: ni el admin ni la empresa pueden crear bodegueros.
 - El rol `empresa` no entra a este módulo (403).
 - Guarda en `actualizado_por` quién hizo el cambio.

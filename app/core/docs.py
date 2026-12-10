@@ -15,8 +15,8 @@ class ErrorRespuesta(BaseModel):
     errores: Optional[Dict[str, str]] = Field(
         default=None,
         description='**Solo en los 422.** Un mensaje por campo con la ruta completa, por ejemplo '
-                    '`{"cliente_id": "es obligatorio", "detalle[0].descripcion": "es obligatorio"}`.',
-        examples=[{"cliente_id": "es obligatorio", "detalle[0].descripcion": "es obligatorio"}],
+                    '`{"cliente_nombre": "es obligatorio", "detalle[0].cantidad": "es obligatorio"}`.',
+        examples=[{"cliente_nombre": "es obligatorio", "detalle[0].cantidad": "es obligatorio"}],
     )
 
 

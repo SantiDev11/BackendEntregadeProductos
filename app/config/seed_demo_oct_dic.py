@@ -1,5 +1,5 @@
 # Datos de demostración de octubre a diciembre de 2026: 6 empresas, 12 bodegueros (2 por empresa), 12 bodegas (2 por empresa,
-# una por bodeguero, con sus tipos), 10 clientes y 30 facturas repartidas por igual en los 5 estados (6 de cada uno).
+# una por bodeguero, con sus tipos) y 30 ventas a 10 clientes ocasionales, repartidas por igual en los 3 estados (10 de cada uno).
 # Se ejecuta a mano con: python -m app.config.seed_demo_oct_dic   (antes hay que haber corrido python -m app.config.seed)
 # Usa los mismos servicios de la API (validaciones, numeración por empresa, totales, CUFE y auditoría); solo se fijan las fechas.
 # Se suma a lo que ya haya en la base. Si ya existe alguna de estas empresas, no hace nada.
@@ -9,7 +9,7 @@ from unittest import mock
 
 import app.modulos  # noqa: F401  (registra todos los modelos)
 from app.config.database import SessionLocal
-from app.config.seed_demo import DEMO_CLAVE, _firma_png
+from app.config.seed_demo import DEMO_CLAVE, datos_cliente
 from app.modulos.bodegas import services as bodegas
 from app.modulos.bodegas.schemas import BodegaCreate
 from app.modulos.empresas import services as empresas
@@ -17,7 +17,7 @@ from app.modulos.empresas.models import Empresa
 from app.modulos.empresas.schemas import EmpresaCreate
 from app.modulos.facturas import services as facturas
 from app.modulos.facturas.models import Orden
-from app.modulos.facturas.schemas import FacturaCreate, FirmaIn, RechazoIn
+from app.modulos.facturas.schemas import FacturaCreate, RechazoIn
 from app.modulos.roles.models import Rol
 from app.modulos.tipos import services as tipos
 from app.modulos.tipos.schemas import TipoCreate
@@ -29,8 +29,8 @@ DOMINIO = "demo-oct-dic.com"
 DESDE = datetime(2026, 10, 1)
 # Cuántas facturas se emiten en cada mes (suman 30). Diciembre solo hasta hoy: no se crean facturas con fecha futura
 POR_MES = {(2026, 10): 12, (2026, 11): 12, (2026, 12): 6}
-# En cada bloque de 5 facturas seguidas hay una de cada estado: 6 de cada uno en total y de todos en cada mes
-ESTADOS = ["recibida", "rechazada", "firmada", "entregada", "emitida"]
+# En cada bloque de 6 facturas seguidas hay dos de cada estado: 10 de cada uno en total y de todos en cada mes
+ESTADOS = ["completada", "rechazada", "pendiente"]
 
 
 def _nit(base: str) -> str:
@@ -158,24 +158,24 @@ BODEGUEROS = [
     ("Felipe Erazo", "1152200111", "3014410111"), ("Carolina Rosero", "1152200112", "3014410112"),
 ]
 
-# (nombre, tipo de documento, documento, teléfono, dirección, ciudad)
+# Clientes ocasionales de las ventas: (nombre, documento, teléfono, correo)
 CLIENTES = [
-    ("Juliana Cortés", "CC", "1152300201", "3104420201", "Calle 33 # 65-20", "Medellín"),
-    ("Minimercado El Progreso", "NIT", "900777201", "6044420202", "Carrera 70 # 44-10", "Medellín"),
-    ("Hernán Duarte", "CC", "1152300203", "3104420203", "Calle 56 # 31-15", "Bucaramanga"),
-    ("Restaurante Sabor Llanero", "NIT", "900777204", "6086620204", "Carrera 30 # 38-50", "Villavicencio"),
-    ("Kelly Johana Polo", "CC", "1152300205", "3004420205", "Calle 72 # 46-30", "Barranquilla"),
-    ("Colegio San Martín", "NIT", "900777206", "6063320206", "Avenida 30 de Agosto # 40-12", "Pereira"),
-    ("Pablo Ernesto Meza", "CE", "4512207", "3124420207", "Calle 20 # 25-41", "Pasto"),
-    ("Tienda Doña Rosa", "CC", "1152300208", "3134420208", "Carrera 15 # 8-22", "Ipiales"),
-    ("Hotel Brisas del Mar", "NIT", "900777209", "6053320209", "Carrera 1 # 6-40", "Santa Marta"),
-    ("Ingrid Vargas", "CC", "1152300210", "3144420210", "Calle 45 # 12-70", "Bogotá"),
+    ("Juliana Cortés", "1152300201", "3104420201", None),
+    ("Minimercado El Progreso", "900777201", "6044420202", None),
+    ("Hernán Duarte", "1152300203", "3104420203", None),
+    ("Restaurante Sabor Llanero", "900777204", "6086620204", None),
+    ("Kelly Johana Polo", "1152300205", "3004420205", None),
+    ("Colegio San Martín", "900777206", "6063320206", None),
+    ("Pablo Ernesto Meza", "4512207", "3124420207", None),
+    ("Tienda Doña Rosa", "1152300208", "3134420208", None),
+    ("Hotel Brisas del Mar", "900777209", "6053320209", None),
+    ("Ingrid Vargas", "1152300210", "3144420210", None),
 ]
 
 OBSERVACIONES = [
     "Entregar en portería, horario de 8 a. m. a 12 m.", "Llamar al cliente media hora antes de llegar.",
     "Pedido semanal. Descargar por la entrada lateral.", "Cliente pide factura física además de la electrónica.",
-    "Pago contra entrega.", None, "Verificar cantidades con quien recibe antes de firmar.", None,
+    "Pago contra entrega.", None, "Verificar cantidades con quien recibe.", None,
 ]
 MOTIVOS_RECHAZO = [
     "Producto llegó en mal estado: empaques rotos y humedad en las cajas",
@@ -203,8 +203,8 @@ def _fechas_de_emision(ahora: datetime) -> list[datetime]:
 
 
 def _pasos(emision: datetime, ahora: datetime) -> list[datetime]:
-    """Fechas de crear, entregar, responder y recibir. Si no alcanzan antes de hoy (las de diciembre), se acortan."""
-    desfases = [timedelta(0), timedelta(days=1, hours=2), timedelta(days=2, hours=5), timedelta(days=3, hours=1)]
+    """Fechas de crear y de completar o rechazar. Si no alcanzan antes de hoy (las de diciembre), se acortan."""
+    desfases = [timedelta(0), timedelta(days=2, hours=5)]
     margen = ahora - timedelta(minutes=10) - emision
     if desfases[-1] > margen:
         desfases = [d * (margen / desfases[-1]) for d in desfases]
@@ -223,7 +223,7 @@ def main():
             print("Los datos de demostración de octubre a diciembre ya existen: no se hizo nada.")
             return
         admin = db.query(Usuario).filter(Usuario.correo == "admin@entrega.com").one()
-        rol_bodeguero, rol_cliente = _rol(db, "bodeguero").id, _rol(db, "cliente").id
+        rol_bodeguero = _rol(db, "bodeguero").id
         azar = random.Random(2026)  # siempre las mismas cantidades y productos
 
         # Empresas, cada una con sus 2 bodegueros y sus 2 bodegas (una por bodeguero) con sus tipos
@@ -255,25 +255,15 @@ def main():
                 bodegas_info.append((e, bodega.id, tipos_bodega))
                 print(f"[bodeguero] {nombre} (id {u.id}) -> {nombre_bodega} (id {bodega.id}) con {', '.join(catalogo)}")
 
-        clientes_ids = []
-        for nombre, tipo_doc, documento, telefono, direccion, ciudad in CLIENTES:
-            correo = f"cliente{len(clientes_ids) + 1:02d}@{DOMINIO}"
-            u = usuarios.crear_usuario(UsuarioCreate(nombre=nombre, correo=correo, contrasena=DEMO_CLAVE, rol_id=rol_cliente,
-                                                     tipo_documento=tipo_doc, numero_documento=documento, telefono=telefono,
-                                                     direccion=direccion, ciudad=ciudad), db, admin)
-            clientes_ids.append(u.id)
-            print(f"[cliente]   {nombre} (id {u.id})")
-
-        # 30 facturas: cada empresa 5 (alternando sus 2 bodegas), cada cliente 3 y cada estado 6
-        firma = _firma_png()
+        # 30 facturas: cada empresa 5 (alternando sus 2 bodegas), cada cliente 3 y cada estado 10
         ahora = datetime.now().replace(microsecond=0)
         conteo = {estado: 0 for estado in ESTADOS}
         for i, emision in enumerate(_fechas_de_emision(ahora)):
-            estado = ESTADOS[i % len(ESTADOS)]
             e, vuelta = i % 6, i // 6
+            estado = ESTADOS[(i + vuelta) % len(ESTADOS)]  # corrido en cada vuelta: cada empresa tiene de todos
             k = e * 2 + vuelta % 2  # bodega (y su bodeguero) de esa empresa
             _, bodega_id, tipos_bodega = bodegas_info[k]
-            bodeguero, cliente = db.get(Usuario, bodegueros_ids[k]), clientes_ids[i % len(clientes_ids)]
+            bodeguero, cliente = db.get(Usuario, bodegueros_ids[k]), CLIENTES[i % len(CLIENTES)]
 
             lineas = []
             for tipo in azar.sample(list(tipos_bodega), k=azar.randint(1, 3)):
@@ -284,7 +274,7 @@ def main():
                                "descuento_porcentaje": azar.choice([0, 0, 0, 3, 5]), "iva_porcentaje": iva})
             credito = i % 3 == 1
             datos = FacturaCreate(
-                cliente_id=cliente, bodega_id=bodega_id, forma_pago="credito" if credito else "contado",
+                **datos_cliente(cliente), bodega_id=bodega_id, forma_pago="credito" if credito else "contado",
                 medio_pago="transferencia" if credito else azar.choice(["efectivo", "tarjeta", "transferencia"]),
                 fecha_vencimiento=(emision + timedelta(days=30)).date() if credito else None,
                 observaciones=OBSERVACIONES[i % len(OBSERVACIONES)], detalle=lineas)
@@ -293,21 +283,17 @@ def main():
             with mock.patch.object(facturas, "ahora", lambda: next(pasos)):
                 factura = facturas.crear_factura(datos, db, bodeguero)
                 fid = factura["id"]
-                if estado != "emitida":
-                    facturas.entregar_factura(fid, db, bodeguero)
-                if estado in ("firmada", "recibida"):
-                    facturas.aceptar_factura(FirmaIn(firma=firma), fid, db, db.get(Usuario, cliente))
+                if estado == "completada":
+                    facturas.completar_factura(fid, db, bodeguero)
                 if estado == "rechazada":
                     motivo = MOTIVOS_RECHAZO[conteo["rechazada"] % len(MOTIVOS_RECHAZO)]
-                    facturas.rechazar_factura(RechazoIn(motivo_rechazo=motivo), fid, db, db.get(Usuario, cliente))
-                if estado == "recibida":
-                    facturas.recibir_factura(fid, db, bodeguero)
+                    facturas.rechazar_factura(RechazoIn(motivo_rechazo=motivo), fid, db, bodeguero)
             # La auditoría de la factura, con la misma fecha de emisión
             db.query(Orden).filter(Orden.id == fid).update({Orden.creado_en: emision})
             db.commit()
             conteo[estado] += 1
             print(f"[factura]   {factura['numero']} (id {fid}) {emision:%Y-%m-%d} {EMPRESAS[e]['datos']['razon_social']} "
-                  f"-> {CLIENTES[i % len(CLIENTES)][0]}: {estado}")
+                  f"-> {cliente[0]}: {estado}")
 
         print(f"Listo. Facturas por estado: {conteo}")
         print(f"Contraseña de todos los usuarios de demostración: la de DEMO_CLAVE en app/config/seed_demo.py "

@@ -1,11 +1,7 @@
 # Genera el PDF de una factura con fpdf2 a partir del dict que arma services/facturas.factura_salida
-import base64
-import io
 from decimal import Decimal
 
 from fpdf import FPDF
-
-FIRMA_PREFIJO = "data:image/png;base64,"
 
 
 def _t(valor) -> str:
@@ -71,18 +67,31 @@ def _unir(*partes) -> str:
     return "  |  ".join(p for p in partes if p)
 
 
+def _bodega(pdf: FPDF, titulo: str, bodega: dict):
+    _titulo(pdf, titulo)
+    _par(pdf, "Bodega:", f"{bodega.get('nombre')} {('(' + bodega['codigo'] + ')') if bodega.get('codigo') else ''}")
+    _par(pdf, "Dirección:", f"{bodega.get('direccion') or '-'} {('- ' + bodega['ciudad']) if bodega.get('ciudad') else ''}")
+    if bodega.get("correo"):
+        _par(pdf, "Correo:", bodega["correo"])
+    if bodega.get("recibe_nombre"):
+        _par(pdf, "Recibe:", f"{bodega['recibe_nombre']} {bodega.get('recibe_documento') or ''} "
+                             f"{('- ' + bodega['recibe_cargo']) if bodega.get('recibe_cargo') else ''}")
+    pdf.ln(2)
+
+
 def generar_pdf(f: dict) -> bytes:
     """Devuelve los bytes del PDF de la factura."""
     pdf = _PdfFactura(f)
     pdf.alias_nb_pages()
     pdf.add_page()
-    emisor, adq, bodega = f["emisor"], f["adquiriente"], f["bodega"]
+    emisor, adq, bodega, destino = f["emisor"], f["adquiriente"], f["bodega"], f["bodega_destino"]
+    traslado = f["tipo_factura"] == "traslado"
 
     # Encabezado: emisor a la izquierda, número de factura a la derecha
     pdf.set_font("Helvetica", "B", 13)
     pdf.cell(120, 7, _t(emisor.get("razon_social")))
     pdf.set_font("Helvetica", "B", 12)
-    pdf.cell(0, 7, _t("FACTURA DE VENTA"), align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 7, _t("TRASLADO ENTRE BODEGAS" if traslado else "FACTURA DE VENTA"), align="R", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 8.5)
     nit = "-".join(filter(None, [emisor.get("nit"), emisor.get("dv")]))
     pdf.cell(120, 4.5, _t(_unir(f"NIT {nit}" if nit else None, emisor.get("regimen"))))
@@ -102,28 +111,25 @@ def generar_pdf(f: dict) -> bytes:
     _par(pdf, "Fecha de emisión:", _fecha(f["fecha_emision"]))
     if f.get("fecha_vencimiento"):
         _par(pdf, "Fecha de vencimiento:", _fecha(f["fecha_vencimiento"]))
-    _par(pdf, "Forma / medio de pago:", f"{f['forma_pago']} / {f.get('medio_pago') or '-'}")
+    if not traslado:
+        _par(pdf, "Forma / medio de pago:", f"{f['forma_pago']} / {f.get('medio_pago') or '-'}")
     _par(pdf, "Moneda:", f["moneda"])
     pdf.ln(2)
 
-    # Adquiriente
-    _titulo(pdf, "Adquiriente (cliente)")
-    _par(pdf, "Nombre:", adq.get("nombre"))
-    _par(pdf, "Documento:", f"{adq.get('tipo_documento') or ''} {adq.get('numero_documento') or ''}".strip() or "-")
-    _par(pdf, "Dirección:", f"{adq.get('direccion') or '-'} {('- ' + adq['ciudad']) if adq.get('ciudad') else ''}")
-    _par(pdf, "Teléfono / correo:", f"{adq.get('telefono') or '-'} / {adq.get('correo') or '-'}")
-    pdf.ln(2)
+    # Cliente (los traslados no tienen)
+    if adq:
+        _titulo(pdf, "Adquiriente (cliente)")
+        _par(pdf, "Nombre:", adq.get("nombre"))
+        _par(pdf, "Documento:", f"{adq.get('tipo_documento') or ''} {adq.get('numero_documento') or ''}".strip() or "-")
+        if adq.get("direccion") or adq.get("ciudad"):  # solo en facturas antiguas
+            _par(pdf, "Dirección:", " - ".join(filter(None, [adq.get("direccion"), adq.get("ciudad")])))
+        _par(pdf, "Teléfono / correo:", f"{adq.get('telefono') or '-'} / {adq.get('correo') or '-'}")
+        pdf.ln(2)
 
-    # Bodega
-    _titulo(pdf, "Bodega de despacho")
-    _par(pdf, "Bodega:", f"{bodega.get('nombre')} {('(' + bodega['codigo'] + ')') if bodega.get('codigo') else ''}")
-    _par(pdf, "Dirección:", f"{bodega.get('direccion') or '-'} {('- ' + bodega['ciudad']) if bodega.get('ciudad') else ''}")
-    if bodega.get("correo"):
-        _par(pdf, "Correo:", bodega["correo"])
-    if bodega.get("recibe_nombre"):
-        _par(pdf, "Recibe:", f"{bodega['recibe_nombre']} {bodega.get('recibe_documento') or ''} "
-                             f"{('- ' + bodega['recibe_cargo']) if bodega.get('recibe_cargo') else ''}")
-    pdf.ln(2)
+    # Bodegas
+    _bodega(pdf, "Bodega de origen" if traslado else "Bodega de despacho", bodega)
+    if destino:
+        _bodega(pdf, "Bodega de destino", destino)
 
     # Detalle
     _titulo(pdf, "Detalle")
@@ -147,7 +153,7 @@ def generar_pdf(f: dict) -> bytes:
     tot = f["totales"]
     for etiqueta, valor, negrita in [("Subtotal", tot["subtotal"], False), ("Descuentos", tot["total_descuento"], False),
                                      ("Base gravable", tot["base_gravable"], False), ("IVA", tot["total_iva"], False),
-                                     ("TOTAL A PAGAR", tot["total"], True)]:
+                                     ("TOTAL" if traslado else "TOTAL A PAGAR", tot["total"], True)]:
         pdf.set_font("Helvetica", "B" if negrita else "", 9.5 if negrita else 8.5)
         pdf.cell(150, 5.5, _t(etiqueta), align="R")
         pdf.cell(0, 5.5, _t(_dinero(valor)), align="R", new_x="LMARGIN", new_y="NEXT")
@@ -166,30 +172,13 @@ def generar_pdf(f: dict) -> bytes:
     pdf.multi_cell(0, 3.8, _t(f"Fecha de validación: {_fecha(val.get('fecha_validacion'))}"), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(2)
 
-    # Trazabilidad y firma
+    # Trazabilidad
     tr = f["trazabilidad"]
     _titulo(pdf, "Trazabilidad")
     _par(pdf, "Emitida por:", tr.get("creada_por") or "-")
-    _par(pdf, "Entregada:", _fecha(tr.get("fecha_entrega")) or "-")
-    _par(pdf, "Respuesta del cliente:", _fecha(tr.get("fecha_respuesta")) or "-")
+    if f["estado"] != "pendiente":
+        _par(pdf, "Rechazada:" if f["estado"] == "rechazada" else "Completada:", _fecha(tr.get("fecha_respuesta")) or "-")
     if tr.get("motivo_rechazo"):
         _par(pdf, "Motivo de rechazo:", tr["motivo_rechazo"])
-    _par(pdf, "Recibida firmada:", _fecha(tr.get("fecha_recepcion")) or "-")
-
-    firma = tr.get("firma")
-    if firma and firma.startswith(FIRMA_PREFIJO):
-        pdf.ln(2)
-        if pdf.get_y() > pdf.h - 60:
-            pdf.add_page()
-        pdf.set_font("Helvetica", "B", 8.5)
-        pdf.cell(0, 5, _t("Firma del cliente:"), new_x="LMARGIN", new_y="NEXT")
-        try:
-            imagen = io.BytesIO(base64.b64decode(firma[len(FIRMA_PREFIJO):]))
-            pdf.image(imagen, w=60)
-        except Exception:
-            pdf.set_font("Helvetica", "", 8.5)
-            pdf.cell(0, 5, _t("(no se pudo mostrar la imagen de la firma)"), new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font("Helvetica", "", 8)
-        pdf.cell(60, 4, _t(adq.get("nombre")), border="T", new_x="LMARGIN", new_y="NEXT")
 
     return bytes(pdf.output())

@@ -2,11 +2,12 @@
 
 API REST para la **entrega de productos con factura electrónica simulada**.
 
-Hay cuatro roles base:
-- El **admin** gestiona todo y aprueba las empresas.
+Hay tres roles base:
+- El **admin** gestiona todo y aprueba las empresas. Las facturas solo las consulta y descarga.
 - La **empresa** se registra y, cuando el admin la aprueba, gestiona sus bodegueros, bodegas, tipos y facturas, y edita sus datos.
-- El **bodeguero** maneja sus bodegas, su catálogo de tipos y emite facturas.
-- El **cliente** recibe las facturas y las acepta con su firma o las rechaza.
+- El **bodeguero** maneja sus bodegas, su catálogo de tipos y emite facturas: ventas y traslados entre bodegas.
+
+Los clientes no tienen cuenta: sus datos van en cada venta. (El rol `cliente` de versiones anteriores queda inactivo.)
 
 El admin puede crear **roles personalizados** (por ejemplo, "auditor"): ven todo lo de su alcance y solo hacen lo que permitan sus permisos.
 
@@ -58,7 +59,7 @@ Hecho con **FastAPI + SQLAlchemy + MySQL**. Lo consume un frontend en Vue.
    python -m app.config.seed
    ```
 
-   Opcional, datos de demostración (2 empresas, 4 bodegueros, 4 bodegas, 4 clientes y 16 facturas en estados variados).
+   Opcional, datos de demostración (2 empresas, 4 bodegueros, 4 bodegas y 16 ventas en estados variados).
    Todos esos usuarios usan la contraseña de `DEMO_CLAVE` en `app/config/seed_demo.py`:
 
    ```powershell
@@ -82,7 +83,6 @@ Documentación interactiva: **http://localhost:8000/docs**
 |---|---|---|
 | admin | admin@entrega.com | Admin123* |
 | bodeguero | bodeguero@entrega.com | Bodega123* |
-| cliente | cliente@entrega.com | Cliente123* |
 
 > Son solo para desarrollo: cámbialos antes de usar el sistema en serio.
 
@@ -103,7 +103,7 @@ app/
 │   └── docs.py        # formato de los errores en /docs y página /docs ordenada
 └── modulos/           # un módulo por recurso
     ├── auth/  tipos/  bodegas/  permisos/  roles/  usuarios/  facturas/  estadisticas/
-    ├── empresas/  registro/  clientes/
+    ├── empresas/  registro/
     └── comun/         # mixin de estado y auditoría
 migraciones/           # cambios para bases de datos que ya existían
 tests/                 # pruebas automáticas (pytest)
@@ -136,9 +136,8 @@ Todos, menos `POST /login`, `POST /refresh` y `POST /register`, piden `Authoriza
 | Permisos | `GET/POST /permisos`, `GET/PUT/DELETE /permisos/{id}` |
 | Roles | `GET/POST /roles`, `GET/PUT/DELETE /roles/{id}`, `PUT /roles/{id}/permisos`, `PATCH /roles/{id}/estado` |
 | Usuarios | `GET/POST /usuarios`, `GET/PUT/DELETE /usuarios/{id}`, `PATCH /usuarios/{id}/estado`, `GET/PUT /usuarios/{id}/permisos`, `POST/DELETE /usuarios/{id}/permisos/{permiso_id}` |
-| Clientes | `GET /clientes/buscar?q=&page=&limit=` (`q` de mínimo 3 caracteres) |
-| Facturas | `GET/POST /facturas`, `GET /facturas/clientes` (en desuso: usar `/clientes/buscar`), `GET/PUT/DELETE /facturas/{id}`, `GET /facturas/{id}/pdf`, `POST /facturas/{id}/entregar`, `.../aceptar`, `.../rechazar`, `.../recibir` |
-| Estadísticas | `GET /estadisticas/resumen?fecha_inicio=AAAA-MM-DD&fecha_fin=AAAA-MM-DD` y los filtros de cada rol |
+| Facturas | `GET /facturas?q=&estado=&tipo_factura=&page=&limit=`, `POST /facturas`, `GET /facturas/bodegas-destino?bodega_id=`, `GET/PUT/DELETE /facturas/{id}`, `GET /facturas/{id}/pdf`, `POST /facturas/{id}/completar`, `POST /facturas/{id}/rechazar` |
+| Estadísticas | `GET /estadisticas/resumen?fecha_inicio=AAAA-MM-DD&fecha_fin=AAAA-MM-DD&agrupar_por=dia\|mes\|anio` y los filtros de cada rol |
 
 `PATCH /{id}/estado` recibe `{"estado": true}` o `{"estado": false}` y exige el permiso `*_edit` del módulo. El `PUT` también acepta `estado`.
 
@@ -148,11 +147,10 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 
 1. El bodeguero inicia sesión (`POST /login`) y crea su bodega (`POST /bodegas`).
 2. Crea los tipos de su catálogo (`POST /tipos`).
-3. Crea la factura para un cliente (`POST /facturas`). Queda en `emitida`.
-4. La entrega al cliente (`POST /facturas/{id}/entregar`).
-5. El cliente la acepta con su firma (`POST /facturas/{id}/aceptar`) o la rechaza (`POST /facturas/{id}/rechazar`).
-6. Si la aceptó, el bodeguero la marca como recibida (`POST /facturas/{id}/recibir`).
-7. Cualquiera de los dos puede descargar el PDF (`GET /facturas/{id}/pdf`).
+3. Crea la factura (`POST /facturas`): una venta, con los datos del cliente, o un traslado a otra bodega. Queda en `pendiente`.
+4. Cuando la entrega, la completa (`POST /facturas/{id}/completar`) o la rechaza (`POST /facturas/{id}/rechazar`). Si es un
+   traslado, lo hace el bodeguero de la bodega de destino.
+5. Puede descargar el PDF en cualquier momento (`GET /facturas/{id}/pdf`).
 
 ## Reglas principales
 
@@ -161,17 +159,17 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 - Al crear un usuario se le copian los permisos de la plantilla de su rol. Después el admin puede agregarle o quitarle permisos.
 - Si se cambian los permisos de un rol (`PUT /roles/{id}/permisos`), lo agregado y lo quitado se aplica también a los usuarios
   que ya tienen ese rol. Los permisos que cada uno tenga ajustados aparte se conservan.
-- El rol `admin` siempre pasa.
+- El rol `admin` siempre pasa, menos al crear, editar, eliminar, completar o rechazar facturas (403).
 
 ### Empresas y registro
-- `POST /register` es público. Con `tipo: "cliente"` la cuenta queda activa; con `tipo: "empresa"` crea la empresa `pendiente` y su usuario.
+- `POST /register` es público. Crea la empresa `pendiente` y su usuario. Los clientes no se registran.
 - El admin también puede crear una empresa ya `activa`, con su usuario (`POST /empresas`), editarla, y eliminarla solo si no tiene datos.
 - **Estados:** `pendiente` → `activa` o `rechazada` (con motivo). Una `activa` puede pasar a `suspendida`, y una `suspendida` o `rechazada` a `activa`.
 - Mientras la empresa no esté `activa`, sus usuarios reciben **403** en el login, en `/refresh` y con cualquier token.
 - `POST /login` y `GET /me` traen `empresa` o `null`: `{id, razon_social, nit, estado}` para el bodeguero; la empresa completa
   para el rol `empresa` (ver "Mi perfil").
 - Al crear bodegueros, usuarios empresa o bodegas, el admin debe enviar `empresa_id` (número; **422** si falta o no existe, **400** si la empresa no está `activa`). Lo que crea una empresa queda en la empresa del token: el `empresa_id` del cuerpo se ignora.
-- El rol `empresa` nunca gestiona permisos ni roles, ni acepta o rechaza facturas, aunque le asignen el permiso.
+- El rol `empresa` nunca gestiona permisos ni roles, aunque le asignen el permiso.
 
 ### Campos numéricos
 - Los ids, cantidades, precios y porcentajes se envían como número (`10`, no `"10"`).
@@ -181,9 +179,8 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 ### Quién ve qué (alcance)
 - **admin:** todo; en los listados puede filtrar con `?empresa_id=`.
 - **empresa:** todo lo de su empresa.
-- **bodeguero:** sus bodegas, los tipos de ellas y las facturas que creó.
+- **bodeguero:** sus bodegas, los tipos de ellas, las facturas que creó y los traslados hacia sus bodegas.
 - **rol personalizado:** sin empresa, lo de todas las empresas (como el admin); con empresa, todo lo de su empresa.
-- **cliente:** las facturas que son para él.
 - Lo que no le toca responde **404**, como si no existiera.
 
 ### Protecciones
@@ -201,10 +198,16 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 ### Facturas
 - **Quién ve qué:**
   - El admin ve todas; la empresa y los roles personalizados, todas las de su alcance.
-  - El bodeguero solo ve las que creó.
-  - El cliente ve las que creó y las que llevan su `cliente_id`, menos las que siguen en `emitida`.
+  - El bodeguero ve las que creó y los traslados hacia las bodegas que tiene a cargo.
   - Si la factura no es del usuario, la respuesta es **404**.
-- **Estados:** `emitida` → `entregada` → `firmada` (el cliente la acepta y firma) → `recibida`. El cliente también puede pasarla a `rechazada`.
+- **Estados:** `pendiente` → `completada` o `rechazada`. Solo se edita o elimina en `pendiente`.
+- **Tipos de factura** (`tipo_factura`):
+  - `venta`: lleva los datos del cliente ocasional (`cliente_nombre` y `cliente_documento` obligatorios; `cliente_telefono` y
+    `cliente_correo` opcionales). La completa o rechaza quien la creó, o la empresa.
+  - `traslado`: lleva `bodega_destino_id`, de la misma empresa y distinta a la de origen. No lleva cliente ni pago. Lo completa o
+    rechaza el bodeguero de la bodega de destino, o la empresa.
+- **Productos:** cada línea lleva `tipo_id` (del catálogo) o `producto_nombre` (libre). Con `guardar_en_catalogo: true`, el producto
+  libre se crea además como tipo de la bodega (requiere `tipos_create`).
 - **Datos de la factura:**
   - La numeración es `FE-0001`, `FE-0002`, … **por empresa**: dos empresas pueden tener `FE-0001`. La clave es `id`, nunca `numero`.
     Un número ya usado no se repite dentro de su empresa, aunque la factura se elimine o se creen varias a la vez.
@@ -218,9 +221,11 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 
 ### Estadísticas
 - Un solo endpoint, `GET /estadisticas/resumen`, con el permiso `estadisticas_view`.
-- `generado_para` dice qué dashboard pintar: `admin`, `empresa`, `bodeguero` o `cliente` (los roles personalizados reciben `bodeguero`).
+- `generado_para` dice qué dashboard pintar: `admin`, `empresa` o `bodeguero` (los roles personalizados reciben `bodeguero`).
 - Siempre trae `periodo`, `filtros_disponibles`, `kpis`, `desglose_principal`, `serie_temporal` y `alertas_detalle`, más los bloques
-  del dashboard de su perfil (los de los otros perfiles llegan en `null`). Por defecto, el mes actual.
+  del dashboard de su perfil (los de los otros perfiles llegan en `null`). Sin fechas, todo el histórico.
+- `agrupar_por=dia|mes|anio` agrupa `serie_temporal`; sin él, por día hasta 62 días y por mes si el periodo es más largo.
+- El dinero (`total_facturado`, `por_tipo`) solo suma las ventas completadas; los traslados cuentan como facturas, no como ventas.
 - Cuenta las facturas con la misma regla de dueño de `GET /facturas`. Los filtros que no son del rol se ignoran: el alcance sale del token.
 
 ### Mi perfil (`/me`)
@@ -273,4 +278,5 @@ Get-Content migraciones\011_desactivado_por_rol.sql | mysql -u root entrega_prod
 Get-Content migraciones\012_auditoria_empresas.sql | mysql -u root entrega_productos
 python migraciones\013_permisos_mi_empresa.py         # ya no hace nada: la reemplaza la 014
 python migraciones\014_quitar_permisos_mi_empresa.py
+python migraciones\015_ajustes_facturas.py
 ```

@@ -10,18 +10,16 @@ from app.modulos.empresas.models import Empresa
 from app.modulos.empresas.schemas import EmpresaCreate
 from app.modulos.registro import errors
 from app.modulos.registro.helpers import rol_por_nombre, validar
-from app.modulos.registro.schemas import (EmpresaRegistrada, RegistroCliente, RegistroClienteOut, RegistroEmpresa,
-                                          RegistroEmpresaOut, UsuarioRegistrado)
+from app.modulos.registro.schemas import EmpresaRegistrada, RegistroEmpresa, RegistroEmpresaOut
 from app.modulos.usuarios.models import Usuario
 
 
-def registrar(datos: RegistroCliente | RegistroEmpresa, db: Session) -> RegistroClienteOut | RegistroEmpresaOut:
-    """Registra un cliente (activo) o una empresa (pendiente) con su usuario."""
-    return guardar_todo_o_nada(
-        db, datos, lambda: _registrar_cliente(datos, db) if isinstance(datos, RegistroCliente) else _registrar_empresa(datos, db))
+def registrar(datos: RegistroEmpresa, db: Session) -> RegistroEmpresaOut:
+    """Registra una empresa (pendiente) con su usuario."""
+    return guardar_todo_o_nada(db, datos, lambda: _registrar_empresa(datos, db))
 
 
-def guardar_todo_o_nada(db: Session, datos: RegistroCliente | EmpresaCreate, guardar: Callable):
+def guardar_todo_o_nada(db: Session, datos: EmpresaCreate, guardar: Callable):
     """Revisa los repetidos (400), guarda en una transacción y devuelve lo que devuelva `guardar`."""
     validar(db, datos)
     try:
@@ -64,15 +62,6 @@ def _crear_usuario(db: Session, rol_nombre: str, contrasena: str, **campos) -> U
     if usuario.creado_por is None:  # registro público: no hay sesión, la cuenta la crea la misma persona
         usuario.creado_por = usuario.actualizado_por = usuario.id
     return usuario
-
-
-def _registrar_cliente(datos: RegistroCliente, db: Session) -> RegistroClienteOut:
-    usuario = _crear_usuario(
-        db, "cliente", datos.contrasena, nombre=datos.nombre, correo=datos.correo, tipo_documento=datos.tipo_documento,
-        numero_documento=datos.numero_documento, telefono=datos.telefono)
-    return RegistroClienteOut(
-        message="Cuenta creada",
-        user=UsuarioRegistrado(id=usuario.id, nombre=usuario.nombre, correo=usuario.correo, rol="cliente"))
 
 
 def _registrar_empresa(datos: RegistroEmpresa, db: Session) -> RegistroEmpresaOut:
