@@ -44,7 +44,7 @@ class Orden(EstadoAuditoriaMixin, Base):
     # Relaciones: bodega que despacha, bodega que recibe (solo en los traslados) y bodeguero que emite
     bodega_id = Column(Integer, ForeignKey("bodegas.id"), nullable=False)  # bodega desde donde se despacha
     bodega_destino_id = Column(Integer, ForeignKey("bodegas.id"), nullable=True)  # bodega que recibe el traslado (null en las ventas)
-    # Solo en facturas anteriores al cliente ocasional: el usuario cliente. Las nuevas solo llevan adquiriente_datos
+    # Ya no se usa: el usuario cliente de las facturas anteriores al cliente ocasional. Sus datos están en adquiriente_datos
     cliente_id = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
     bodeguero_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)  # usuario que emite la factura
     empresa_id = Column(Integer, ForeignKey("empresas.id"), nullable=True)  # empresa que factura (null = anteriores)

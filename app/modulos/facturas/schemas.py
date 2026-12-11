@@ -180,7 +180,7 @@ class DetalleIn(BaseModel):
 
 
 class FacturaCreate(BaseModel):
-    """Datos para crear una venta o un traslado entre bodegas (queda en estado `pendiente`). El servidor calcula número,
+    """Datos para crear una venta o un traslado entre bodegas (la venta queda `completada`; el traslado, `pendiente`). El servidor calcula número,
     totales y CUFE."""
     model_config = ConfigDict(json_schema_extra={"examples": [{
         "tipo_factura": "venta",

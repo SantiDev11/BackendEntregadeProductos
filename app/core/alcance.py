@@ -8,7 +8,6 @@
 #                           todo lo de su empresa (como el rol empresa). Qué puede hacer lo deciden solo sus permisos.
 #   bodeguero            -> solo lo de su empresa, o lo que no tiene empresa si él tampoco tiene
 #                           (datos anteriores a las empresas). Además cada módulo aplica su regla de dueño.
-#   cliente              -> lo suyo (cada módulo aplica su regla).
 # La empresa SIEMPRE sale del usuario del token: a quien tiene empresa se le ignora ?empresa_id= y el empresa_id del body.
 # Al crear, el admin (o un rol personalizado sin empresa) la indica en el body y es obligatoria.
 from dataclasses import dataclass
@@ -19,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
 from app.core.errors import error_403
-from app.core.permisos import PLANTILLAS
+from app.core.permisos import PLANTILLAS, ROLES_RETIRADOS
 from app.modulos.empresas import helpers as empresas
 from app.modulos.usuarios.models import Usuario
 
@@ -40,7 +39,7 @@ class Alcance:
 
     @property
     def es_personalizado(self) -> bool:
-        """Rol creado por el admin (no es admin, empresa, bodeguero ni cliente)."""
+        """Rol creado por el admin (no es admin, empresa ni bodeguero)."""
         return es_rol_personalizado(self.usuario)
 
     @property
@@ -86,7 +85,7 @@ class Alcance:
 
 
 def es_rol_personalizado(usuario: Usuario) -> bool:
-    return usuario.rol.nombre not in PLANTILLAS
+    return usuario.rol.nombre not in (*PLANTILLAS, *ROLES_RETIRADOS)
 
 
 def es_global(usuario: Usuario) -> bool:

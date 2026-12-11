@@ -262,10 +262,6 @@ def factura_resumen(orden: Orden) -> dict:
 # ===== VALIDACIONES Y REGLAS QUE USAN LOS ENDPOINTS =====
 
 
-def es_cliente(usuario: Usuario) -> bool:
-    return usuario.rol.nombre == "cliente"
-
-
 def ahora() -> datetime:
     return datetime.now().replace(microsecond=0)  # MySQL DATETIME no guarda microsegundos
 
@@ -273,8 +269,6 @@ def ahora() -> datetime:
 def puede_ver_factura(orden: Orden, usuario: Usuario) -> bool:
     """La misma regla de queries.condiciones_visibles, pero sobre una factura ya cargada."""
     creada = orden.bodeguero_id == usuario.id
-    if es_cliente(usuario):
-        return creada or orden.cliente_id == usuario.id
     alcance = alcance_de(usuario)
     return alcance.incluye(orden) and (alcance.ve_toda_la_empresa or creada or recibe_el_traslado(orden, usuario))
 

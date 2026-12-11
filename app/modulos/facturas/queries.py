@@ -28,12 +28,9 @@ def obtener_completa(db: Session, factura_id: int) -> Orden | None:
 def condiciones_visibles(alcance: Alcance) -> list:
     """Condiciones de "facturas que puede ver" el usuario (la misma regla de helpers.puede_ver_factura):
     - admin, empresa y roles personalizados: todas las de su alcance. El bodeguero: de esas, las que creó y los traslados
-      hacia las bodegas que tiene a cargo hoy.
-    - cliente (rol retirado): las que creó + las que son para él, de cualquier empresa."""
+      hacia las bodegas que tiene a cargo hoy."""
     usuario_id = alcance.usuario.id
     creadas = Orden.bodeguero_id == usuario_id  # bodeguero_id = quien creó la factura
-    if alcance.usuario.rol.nombre == "cliente":
-        return [or_(creadas, Orden.cliente_id == usuario_id)]
     condiciones = alcance.condiciones(Orden.empresa_id)
     if alcance.ve_toda_la_empresa:
         return condiciones

@@ -50,8 +50,8 @@ API para gestionar la **entrega de productos desde bodegas a clientes**, con **f
 - Cada bodega tiene su propio catálogo de **tipos de producto**.
 - El bodeguero (o la empresa) crea una **factura**: una **venta**, con los datos del cliente y sus líneas de productos, o un
   **traslado** a otra bodega de su empresa. Los productos salen del catálogo o se escriben libres. El servidor calcula descuentos, IVA y totales, y le asigna número (`FE-0001`), CUFE simulado y QR.
-- La factura nace **pendiente** y termina **completada** o **rechazada** (con un motivo). El traslado lo responde el bodeguero de
-  la bodega de destino. En cualquier momento se puede descargar en **PDF**.
+- La venta queda **completada** al crearla. El traslado nace **pendiente** y termina **completado** o **rechazado** (con un motivo)
+  cuando lo responde el bodeguero de la bodega de destino. En cualquier momento se puede descargar en **PDF**.
 
 **Roles:**
 - **Admin:** gestiona empresas, usuarios, roles, permisos, bodegas y tipos. Las facturas solo las consulta y descarga.

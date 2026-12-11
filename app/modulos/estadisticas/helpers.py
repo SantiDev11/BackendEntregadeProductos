@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.alcance import Alcance
 from app.modulos.estadisticas import errors, queries
-from app.modulos.estadisticas.schemas import AlertaOut, KpiOut, PuntoFechaOut
+from app.modulos.estadisticas.schemas import AlertaOut, EstadosFacturasOut, KpiOut, PuntoFechaOut
 
 MAX_DIAS_POR_DIA = 62  # sin ?agrupar_por=, hasta ~2 meses la serie va día por día; si el rango es mayor, mes por mes
 AGRUPACIONES = ("dia", "mes", "anio")  # valores de ?agrupar_por=
@@ -136,14 +136,20 @@ def grupos(desde: date, hasta: date, agrupacion: str) -> list[date]:
 
 
 def serie_temporal(por_dia: dict[date, tuple], desde: date, hasta: date, agrupacion: str) -> list[PuntoFechaOut]:
-    """Facturas, completadas, rechazadas y facturado de cada día, mes o año del periodo, con 0 donde no hay."""
-    puntos = {d: [0, 0, 0, Decimal(0)] for d in grupos(desde, hasta, agrupacion)}
+    """Facturas (todas y por estado) y lo facturado de cada día, mes o año del periodo, con 0 donde no hay."""
+    puntos = {d: [0, 0, 0, 0, Decimal(0)] for d in grupos(desde, hasta, agrupacion)}
     for dia, valores in por_dia.items():
         punto = puntos[inicio_del_grupo(dia, agrupacion)]
         for i, valor in enumerate(valores):
             punto[i] += valor
-    return [PuntoFechaOut(fecha=d, facturas=n, completadas=c, rechazadas=r, total_facturado=numero(f))
-            for d, (n, c, r, f) in puntos.items()]
+    return [PuntoFechaOut(fecha=d, facturas=n, pendiente=p, completadas=c, rechazadas=r, total_facturado=numero(f))
+            for d, (n, p, c, r, f) in puntos.items()]
+
+
+def estados_facturas(por_dia: dict[date, tuple]) -> EstadosFacturasOut:
+    """Cuántas facturas del panel hay en cada estado: la suma de los días, así siempre cuadra con la serie."""
+    pendiente, completada, rechazada = (sum(dia[i] for dia in por_dia.values()) for i in (1, 2, 3))
+    return EstadosFacturasOut(pendiente=pendiente, completada=completada, rechazada=rechazada)
 
 
 def alertas(filas) -> list[AlertaOut]:

@@ -60,7 +60,7 @@ class UserOut(BaseModel):
     nombre: str = Field(description="Nombre del usuario.", examples=["Administrador"])
     correo: str = Field(description="Correo del usuario.", examples=["admin@entrega.com"])
     rol: str = Field(  # nombre del rol como texto, no el id
-        description="Nombre del rol como texto: `admin`, `empresa`, `bodeguero` o `cliente`.",
+        description="Nombre del rol como texto: `admin`, `empresa`, `bodeguero` o el de un rol personalizado.",
         examples=["admin"],
     )
     tipo_documento: Optional[str] = Field(default=None, description="`CC`, `NIT`, `CE` o `PA`, o `null` si no tiene.",
@@ -74,7 +74,7 @@ class UserOut(BaseModel):
     # El rol empresa recibe su empresa completa (EmpresaPerfil); el bodeguero, solo el resumen
     empresa: Optional[Union[EmpresaPerfil, EmpresaResumen]] = Field(
         default=None,
-        description="Empresa del usuario, o `null` si no tiene (admin, clientes...). Para el rol `empresa`, completa: `id`, "
+        description="Empresa del usuario, o `null` si no tiene (admin...). Para el rol `empresa`, completa: `id`, "
                     "`razon_social`, `nit`, `representante`, `correo`, `telefono`, `direccion`, `estado`, `fecha_registro`, "
                     "`motivo_rechazo`, `total_bodegas` y `total_bodegueros`. Para los demás, `{id, razon_social, nit, estado}`.")
     bodega: Optional[BodegaAsignada] = Field(default=None, description=BODEGA_ASIGNADA)

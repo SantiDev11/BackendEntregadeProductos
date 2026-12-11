@@ -53,8 +53,8 @@ Devuelve el dashboard de estadísticas del usuario de la sesión. `generado_para
   personalizado: todas las de su alcance.
 - Cuentan las ventas y los traslados. El dinero (`total_facturado`, `por_tipo`), solo las **ventas completadas**.
 
-**Siempre vienen:** `generado_para`, `periodo`, `filtros_disponibles`, `kpis`, `desglose_principal`, `agrupado_por`, `serie_temporal` y
-`alertas_detalle`.
+**Siempre vienen:** `generado_para`, `periodo`, `filtros_disponibles`, `kpis`, `desglose_principal`, `estados_facturas`, `agrupado_por`,
+`serie_temporal` y `alertas_detalle`.
 
 **Bloques de cada dashboard** (los de los otros perfiles llegan en `null`):
 
@@ -79,7 +79,8 @@ Devuelve el dashboard de estadísticas del usuario de la sesión. `generado_para
 - `por_tipo` (productos más facturados): solo ventas completadas, por producto (del catálogo o libre); `cantidad` son unidades, `monto` la suma en $ de esas líneas, de mayor a menor `monto`; `porcentaje` es sobre el monto.
 - `alerta` de los `kpis`: `empresas_pendientes` y `pendientes_cierre` si son mayores que 0; `tasa_rechazo` si pasa del 10 %.
 - `serie_temporal`: un punto por día, mes o año del periodo (el primer día de cada uno), sin huecos, con `facturas` (todas),
-  `completadas`, `rechazadas` y `total_facturado`.
+  `pendiente`, `completadas`, `rechazadas` y `total_facturado`.
+- `estados_facturas`: `{pendiente, completada, rechazada}`, los totales de esas mismas facturas.
 """,
     response_description="Periodo, filtros disponibles, partes comunes y los bloques del dashboard del perfil",
     responses={401: ERROR_401, 403: DOC_403_RESUMEN, 422: DOC_422_RESUMEN},

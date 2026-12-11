@@ -7,9 +7,9 @@ from app.modulos.roles.models import Rol
 from app.modulos.usuarios import errors, queries
 from app.modulos.usuarios.models import Usuario
 
-# Roles que pertenecen a una empresa: el admin debe indicarla al crearlos. Los demás (admin, cliente...) no tienen
+# Roles que pertenecen a una empresa: el admin debe indicarla al crearlos. Los demás (admin...) no tienen
 ROLES_CON_EMPRESA = ("bodeguero", "empresa")
-ROLES_SIN_EMPRESA = ("admin", "cliente")
+ROLES_SIN_EMPRESA = ("admin",)
 
 # Roles que solo puede dar el admin: los demás no pueden crear ni convertir a nadie en uno de estos
 ROLES_SOLO_ADMIN = ("admin", "empresa")
@@ -46,7 +46,7 @@ def rol_asignable(db: Session, alcance: Alcance, rol_id: int) -> Rol:
 def empresa_al_cambiar_rol(db: Session, alcance: Alcance, editado: Usuario, rol: Rol, empresa_id_body) -> int | None:
     """Empresa del usuario cuando le cambian el rol: se conserva la que tiene, pero
     - si el rol pertenece a una empresa y no tiene ninguna, el admin debe indicarla (422), igual que al crearlo;
-    - si pasa a admin o cliente la pierde, porque esos roles no pertenecen a ninguna."""
+    - si pasa a admin la pierde, porque ese rol no pertenece a ninguna."""
     if rol.nombre in ROLES_SIN_EMPRESA:
         return None
     if editado.empresa_id is None:

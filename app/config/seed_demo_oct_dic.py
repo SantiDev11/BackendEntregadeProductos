@@ -9,7 +9,7 @@ from unittest import mock
 
 import app.modulos  # noqa: F401  (registra todos los modelos)
 from app.config.database import SessionLocal
-from app.config.seed_demo import DEMO_CLAVE, datos_cliente
+from app.config.seed_demo import DEMO_CLAVE, datos_cliente, dejar_en
 from app.modulos.bodegas import services as bodegas
 from app.modulos.bodegas.schemas import BodegaCreate
 from app.modulos.empresas import services as empresas
@@ -17,7 +17,7 @@ from app.modulos.empresas.models import Empresa
 from app.modulos.empresas.schemas import EmpresaCreate
 from app.modulos.facturas import services as facturas
 from app.modulos.facturas.models import Orden
-from app.modulos.facturas.schemas import FacturaCreate, RechazoIn
+from app.modulos.facturas.schemas import FacturaCreate
 from app.modulos.roles.models import Rol
 from app.modulos.tipos import services as tipos
 from app.modulos.tipos.schemas import TipoCreate
@@ -279,15 +279,11 @@ def main():
                 fecha_vencimiento=(emision + timedelta(days=30)).date() if credito else None,
                 observaciones=OBSERVACIONES[i % len(OBSERVACIONES)], detalle=lineas)
 
-            pasos = iter(_pasos(emision, ahora))
-            with mock.patch.object(facturas, "ahora", lambda: next(pasos)):
+            _, respuesta = _pasos(emision, ahora)
+            with mock.patch.object(facturas, "ahora", lambda: emision):
                 factura = facturas.crear_factura(datos, db, bodeguero)
                 fid = factura["id"]
-                if estado == "completada":
-                    facturas.completar_factura(fid, db, bodeguero)
-                if estado == "rechazada":
-                    motivo = MOTIVOS_RECHAZO[conteo["rechazada"] % len(MOTIVOS_RECHAZO)]
-                    facturas.rechazar_factura(RechazoIn(motivo_rechazo=motivo), fid, db, bodeguero)
+            dejar_en(db, fid, estado, respuesta, MOTIVOS_RECHAZO[conteo["rechazada"] % len(MOTIVOS_RECHAZO)])
             # La auditoría de la factura, con la misma fecha de emisión
             db.query(Orden).filter(Orden.id == fid).update({Orden.creado_en: emision})
             db.commit()

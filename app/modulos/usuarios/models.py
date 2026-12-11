@@ -23,7 +23,7 @@ class Usuario(EstadoAuditoriaMixin, Base):
     correo = Column(String(100), nullable=False, unique=True)
     contrasena = Column(String(255), nullable=False)  # aquí va el hash bcrypt, nunca texto plano
     rol_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
-    # Empresa del usuario (null = admin, clientes y usuarios anteriores a las empresas)
+    # Empresa del usuario (null = admin y usuarios anteriores a las empresas)
     empresa_id = Column(Integer, ForeignKey("empresas.id"), nullable=True)
 
     # True = está inactivo porque su empresa se suspendió (no porque alguien lo desactivó): al reactivarla vuelve a activo

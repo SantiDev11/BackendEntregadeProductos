@@ -13,7 +13,8 @@ from app.modulos.empresas import services as empresas
 from app.modulos.empresas.models import Empresa
 from app.modulos.empresas.schemas import EmpresaCreate
 from app.modulos.facturas import services as facturas
-from app.modulos.facturas.schemas import FacturaCreate, RechazoIn
+from app.modulos.facturas.models import Orden
+from app.modulos.facturas.schemas import FacturaCreate
 from app.modulos.roles.models import Rol
 from app.modulos.tipos import services as tipos
 from app.modulos.tipos.schemas import TipoCreate
@@ -108,6 +109,14 @@ def datos_cliente(cliente: tuple) -> dict:
     return dict(zip(("cliente_nombre", "cliente_documento", "cliente_telefono", "cliente_correo"), cliente))
 
 
+def dejar_en(db, factura_id: int, estado: str, fecha: datetime, motivo: str | None = None) -> None:
+    """Cambia el estado de una venta recién creada (nacen completadas): así los datos tienen los 3 estados."""
+    db.query(Orden).filter(Orden.id == factura_id).update({
+        Orden.estado_orden: estado, Orden.fecha_respuesta: None if estado == "pendiente" else fecha,
+        Orden.motivo_rechazo: motivo if estado == "rechazada" else None})
+    db.commit()
+
+
 def _rol(db, nombre) -> Rol:
     return db.query(Rol).filter(Rol.nombre == nombre).one()
 
@@ -154,7 +163,6 @@ def main():
         hoy = datetime.now().replace(microsecond=0)
         for b, c, dias, estado, forma_pago, observaciones, motivo, lineas in FACTURAS:
             emision = (hoy - timedelta(days=dias)).replace(hour=8 + dias % 8, minute=(dias * 7) % 60, second=0)
-            pasos = iter([emision + timedelta(days=d, hours=h) for d, h in ((0, 0), (1, 9))])
             datos = FacturaCreate(
                 **datos_cliente(CLIENTES[c]), bodega_id=bodegas_ids[b], forma_pago=forma_pago,
                 medio_pago="transferencia" if forma_pago == "credito" else ("efectivo" if dias % 2 else "tarjeta"),
@@ -162,13 +170,10 @@ def main():
                 observaciones=observaciones,
                 detalle=[{"tipo_id": tipos_ids[b][t], "descripcion": d, "unidad_medida": u, "cantidad": q, "precio_unitario": p,
                           "descuento_porcentaje": desc, "iva_porcentaje": iva} for t, d, u, q, p, desc, iva in lineas])
-            with mock.patch.object(facturas, "ahora", lambda: next(pasos)):
+            with mock.patch.object(facturas, "ahora", lambda: emision):
                 factura = facturas.crear_factura(datos, db, _usuario(db, bodegueros_ids[b]))
                 fid = factura["id"]
-                if estado == "completada":
-                    facturas.completar_factura(fid, db, _usuario(db, bodegueros_ids[b]))
-                if estado == "rechazada":
-                    facturas.rechazar_factura(RechazoIn(motivo_rechazo=motivo), fid, db, _usuario(db, bodegueros_ids[b]))
+            dejar_en(db, fid, estado, emision + timedelta(days=1, hours=9), motivo)
             print(f"[factura]   {factura['numero']} (id {fid}) {BODEGUEROS[b][1]} -> {CLIENTES[c][0]}: {estado}")
 
         print(f"Listo. Contraseña de todos los usuarios de demostración: la de DEMO_CLAVE en {__file__}")

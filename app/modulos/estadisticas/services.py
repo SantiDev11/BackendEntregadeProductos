@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.alcance import Alcance, alcance_de
 from app.modulos.estadisticas import queries
-from app.modulos.estadisticas.helpers import (Filtros, agrupacion_de, alertas, efectividad, kpi, numero, pct, perfil_de,
+from app.modulos.estadisticas.helpers import (Filtros, agrupacion_de, alertas, efectividad, estados_facturas, kpi, numero, pct, perfil_de,
                                               periodo, porcentaje, serie_temporal, validar)
 from app.modulos.estadisticas.schemas import (BodegueroRankingOut, ColaOperativaOut, DesgloseOut, EmpresaRankingOut,
                                               FiltrosDisponiblesOut, GobernanzaOut, IncidenciaOut, KpiOut, MetaTurnoOut,
@@ -35,6 +35,7 @@ def resumen(db: Session, usuario: Usuario, fecha_inicio: str | None, fecha_fin: 
     primera, ultima = queries.rango_emision(db, condiciones) if desde is None or hasta is None else (None, None)
     inicio, fin = periodo(desde, hasta, primera, ultima)
     agrupacion = agrupacion or agrupacion_de(inicio, fin)
+    por_dia = queries.por_dia(db, condiciones)
 
     return ResumenOut(
         generado_para=perfil,
@@ -42,8 +43,9 @@ def resumen(db: Session, usuario: Usuario, fecha_inicio: str | None, fecha_fin: 
         filtros_disponibles=opciones,
         kpis=kpis,
         desglose_principal=desglose,
+        estados_facturas=estados_facturas(por_dia),
         agrupado_por=agrupacion,
-        serie_temporal=serie_temporal(queries.por_dia(db, condiciones), inicio, fin, agrupacion),
+        serie_temporal=serie_temporal(por_dia, inicio, fin, agrupacion),
         alertas_detalle=alertas(queries.ultimas_rechazadas(db, condiciones)) if perfil in ("empresa", "bodeguero") else [],
         **dashboard,
     )

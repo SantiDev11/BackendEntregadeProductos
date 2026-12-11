@@ -98,9 +98,9 @@ class UsuarioCreate(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [{
-                "nombre": "Cliente Prueba",
-                "correo": "cliente@entrega.com",
-                "contrasena": "Cliente123*",
+                "nombre": "Pedro Gómez",
+                "correo": "pedro@entrega.com",
+                "contrasena": "Pedro123*",
                 "rol_id": 3,
                 "tipo_documento": "CC",
                 "numero_documento": "1020304050",
@@ -115,16 +115,16 @@ class UsuarioCreate(BaseModel):
     nombre: NombreUsuario = Field(
         description="**Obligatorio.** Nombre del usuario, de 1 a 100 caracteres. "
                     "Se quitan los espacios al inicio y al final.",
-        examples=["Cliente Prueba"],
+        examples=["Pedro Gómez"],
     )
     correo: EmailStr = Field(
         description="**Obligatorio.** Correo con formato válido. Se guarda en **minúsculas** "
                     "y debe ser único (sin distinguir mayúsculas).",
-        examples=["cliente@entrega.com"],
+        examples=["pedro@entrega.com"],
     )
     contrasena: Contrasena = Field(
         description="**Obligatorio.** Contraseña de 8 a 72 caracteres. Se guarda cifrada (bcrypt) y **nunca** se devuelve.",
-        examples=["Cliente123*"],
+        examples=["Pedro123*"],
     )
     rol_id: Optional[Entero] = Field(
         default=None,
@@ -165,19 +165,19 @@ class UsuarioCreate(BaseModel):
 class UsuarioUpdate(BaseModel):
     """Datos para editar un usuario (todos opcionales; los de auditoría los pone el servidor)."""
     model_config = ConfigDict(
-        json_schema_extra={"examples": [{"nombre": "Cliente Editado", "telefono": "3109876543"}]}
+        json_schema_extra={"examples": [{"nombre": "Pedro Gómez Ruiz", "telefono": "3109876543"}]}
     )
 
     nombre: Optional[NombreUsuario] = Field(
         default=None,
         description="Opcional. Nuevo nombre, de 1 a 100 caracteres. Si no se envía o llega en `null`, no se cambia.",
-        examples=["Cliente Editado"],
+        examples=["Pedro Gómez Ruiz"],
     )
     correo: Optional[EmailStr] = Field(
         default=None,
         description="Opcional. Nuevo correo; se guarda en minúsculas y no puede tenerlo **otro** usuario. "
                     "Si no se envía o llega en `null`, no se cambia.",
-        examples=["cliente.nuevo@entrega.com"],
+        examples=["pedro.nuevo@entrega.com"],
     )
     contrasena: Optional[Contrasena] = Field(
         default=None,
@@ -239,10 +239,10 @@ class UsuarioOut(BaseModel):
         json_schema_extra={
             "examples": [{
                 "id": 3,
-                "nombre": "Cliente Prueba",
-                "correo": "cliente@entrega.com",
+                "nombre": "Pedro Gómez",
+                "correo": "pedro@entrega.com",
                 "rol_id": 3,
-                "rol": "cliente",
+                "rol": "bodeguero",
                 "tipo_documento": "CC",
                 "numero_documento": "1020304050",
                 "telefono": "3001234567",
@@ -263,10 +263,10 @@ class UsuarioOut(BaseModel):
     )
 
     id: int = Field(description="Id del usuario (lo genera el servidor).", examples=[3])
-    nombre: str = Field(description="Nombre del usuario.", examples=["Cliente Prueba"])
-    correo: str = Field(description="Correo del usuario, en minúsculas.", examples=["cliente@entrega.com"])
+    nombre: str = Field(description="Nombre del usuario.", examples=["Pedro Gómez"])
+    correo: str = Field(description="Correo del usuario, en minúsculas.", examples=["pedro@entrega.com"])
     rol_id: int = Field(description="Id del rol del usuario.", examples=[3])
-    rol: str = Field(description="Nombre del rol como texto: `admin`, `bodeguero`, `cliente`, etc.", examples=["cliente"])
+    rol: str = Field(description="Nombre del rol como texto: `admin`, `empresa`, `bodeguero`, etc.", examples=["bodeguero"])
     tipo_documento: Optional[str] = Field(default=None, description="Tipo de documento (`CC`, `NIT`, `CE`, `PA`), o `null`.",
                                           examples=["CC"])
     numero_documento: Optional[str] = Field(default=None, description="Número de documento, o `null`.", examples=["1020304050"])

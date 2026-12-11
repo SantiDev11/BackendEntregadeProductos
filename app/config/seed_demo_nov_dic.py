@@ -10,12 +10,12 @@ from unittest import mock
 
 import app.modulos  # noqa: F401  (registra todos los modelos)
 from app.config.database import SessionLocal
-from app.config.seed_demo import CLIENTES, datos_cliente
+from app.config.seed_demo import CLIENTES, datos_cliente, dejar_en
 from app.modulos.bodegas.models import Bodega
 from app.modulos.empresas.models import Empresa
 from app.modulos.facturas import services as facturas
 from app.modulos.facturas.models import Orden, OrdenDetalle
-from app.modulos.facturas.schemas import FacturaCreate, RechazoIn
+from app.modulos.facturas.schemas import FacturaCreate
 from app.modulos.roles.models import Rol
 from app.modulos.tipos import services as tipos
 from app.modulos.tipos.models import Tipo
@@ -201,14 +201,10 @@ def main():
                 fecha_vencimiento=(emision + timedelta(days=30)).date() if credito else None,
                 observaciones=azar.choice(OBSERVACIONES), detalle=lineas)
 
-            pasos = iter(_pasos(emision, ahora))
-            with mock.patch.object(facturas, "ahora", lambda: next(pasos)):
+            _, respuesta = _pasos(emision, ahora)
+            with mock.patch.object(facturas, "ahora", lambda: emision):
                 fid = facturas.crear_factura(datos, db, emisor)["id"]
-                if estado == "completada":
-                    facturas.completar_factura(fid, db, emisor)
-                if estado == "rechazada":
-                    motivo = MOTIVOS_RECHAZO[por_estado["rechazada"] % len(MOTIVOS_RECHAZO)]
-                    facturas.rechazar_factura(RechazoIn(motivo_rechazo=motivo), fid, db, emisor)
+            dejar_en(db, fid, estado, respuesta, MOTIVOS_RECHAZO[por_estado["rechazada"] % len(MOTIVOS_RECHAZO)])
             # La auditoría de la factura y sus líneas, con la misma fecha de emisión
             db.query(Orden).filter(Orden.id == fid).update({Orden.creado_en: emision})
             db.query(OrdenDetalle).filter(OrdenDetalle.orden_id == fid).update({OrdenDetalle.creado_en: emision})

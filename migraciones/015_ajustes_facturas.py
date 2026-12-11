@@ -65,7 +65,7 @@ def permisos(db):
         assert "facturas_rechazar" in PLANTILLAS[rol.nombre]
         if rechazar not in {p.id for p in rol.permisos}:
             db.execute(insert(rol_permiso).values(rol_id=rol.id, permiso_id=rechazar))
-        pueden = select(usuario_permisos.c.usuario_id).where(usuario_permisos.c.permiso_id == ids["facturas_entregar"])
+        pueden = select(usuario_permisos.c.usuario_id).where(usuario_permisos.c.permiso_id == ids.get("facturas_entregar"))
         tienen = select(usuario_permisos.c.usuario_id).where(usuario_permisos.c.permiso_id == rechazar)
         faltan = db.scalars(select(Usuario.id).where(Usuario.rol_id == rol.id, Usuario.id.in_(pueden), Usuario.id.not_in(tienen))).all()
         if faltan:

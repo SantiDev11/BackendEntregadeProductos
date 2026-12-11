@@ -157,7 +157,7 @@ def eliminar_usuario(usuario_id: int, db: Session, usuario: Usuario):
     if eliminado.rol.nombre == "admin":
         raise errors.admin_no_se_elimina()
 
-    # Si el usuario tiene facturas (como cliente o como emisor), no se borra (evita el error 500)
+    # Si el usuario tiene facturas (las emitió), no se borra (evita el error 500)
     if queries.tiene_facturas(db, usuario_id):
         raise errors.tiene_facturas()
 

@@ -223,11 +223,11 @@ def ultimas_rechazadas(db: Session, condiciones: list, limite: int = 5) -> list[
 # ===== COMÚN =====
 
 def por_dia(db: Session, condiciones: list) -> dict[date, tuple]:
-    """{día de emisión: (facturas, completadas, rechazadas, facturado)}."""
+    """{día de emisión: (facturas, pendientes, completadas, rechazadas, facturado)}."""
     dia = func.date(Orden.fecha_emision)
-    filas = db.execute(select(dia, func.count(Orden.id), _sumar(COMPLETADA), _sumar(RECHAZADA), _facturado())
+    filas = db.execute(select(dia, func.count(Orden.id), _sumar(PENDIENTE), _sumar(COMPLETADA), _sumar(RECHAZADA), _facturado())
                        .where(*condiciones).group_by(dia)).all()
-    return {d: (int(n), int(c), int(r), facturado) for d, n, c, r, facturado in filas}
+    return {d: (int(n), int(p), int(c), int(r), facturado) for d, n, p, c, r, facturado in filas}
 
 
 # ===== OPCIONES DE LOS FILTROS =====

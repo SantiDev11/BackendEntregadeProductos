@@ -45,7 +45,7 @@ Devuelve los usuarios en páginas, con búsqueda por nombre o correo y filtros p
 - `q`: busca usuarios cuyo **nombre o correo** contenga el texto, sin importar mayúsculas, tildes ni signos
   (`entrega` encuentra "admin@entrega.com").
 - `estado`: `true` solo activos, `false` solo inactivos. Si no se envía, devuelve todos.
-- `rol`: solo los usuarios de ese rol, por **nombre** (por ejemplo `?rol=cliente`).
+- `rol`: solo los usuarios de ese rol, por **nombre** (por ejemplo `?rol=bodeguero`).
 - `rol_id`: solo los usuarios de ese rol, por **id**.
 - `page`: número de página, empieza en 1.
 - `limit`: elementos por página, por defecto 10 y máximo 100.
@@ -69,7 +69,7 @@ Devuelve los usuarios en páginas, con búsqueda por nombre o correo y filtros p
 def listar_usuarios(
     q: str | None = Query(None, description="Texto a buscar en el nombre o el correo (contiene, sin importar mayúsculas, tildes ni signos)."),
     estado: bool | None = Query(None, description="Filtra por estado: `true` activos, `false` inactivos. Si no se envía, devuelve todos."),
-    rol: str | None = Query(None, description="Filtra por nombre de rol, por ejemplo `cliente`. Si no se envía, devuelve todos."),
+    rol: str | None = Query(None, description="Filtra por nombre de rol, por ejemplo `bodeguero`. Si no se envía, devuelve todos."),
     rol_id: int | None = Query(None, description="Filtra por rol: solo los usuarios con ese `rol_id`. Si no se envía, devuelve todos."),
     page: int = Query(1, ge=1, description="Número de página. Empieza en 1."),
     limit: int = Query(10, ge=1, le=100, description="Elementos por página. Por defecto 10, máximo 100."),
@@ -132,12 +132,12 @@ Crea un usuario nuevo con su contraseña y su rol.
 
 **Reglas:**
 - El correo se guarda en **minúsculas** y debe ser único **sin distinguir mayúsculas**:
-  si ya existe "cliente@entrega.com", "CLIENTE@ENTREGA.COM" da 400.
+  si ya existe "pedro@entrega.com", "PEDRO@ENTREGA.COM" da 400.
 - Si el `rol_id` no existe, responde 400. Los roles `admin` y `empresa` solo los puede dar el admin (403 a los demás).
 - **Empresa:** si el admin crea un bodeguero o un usuario empresa y `empresa_id` falta, no es un número o no existe, responde 422;
   si la empresa existe pero no está `activa`, responde 400.
   Cuando crea una empresa, el usuario queda en la empresa **del token** y el `empresa_id` del cuerpo se **ignora**.
-  También se ignora en los demás roles (admin, cliente...), que no pertenecen a una empresa.
+  También se ignora en los demás roles (admin...), que no pertenecen a una empresa.
 - **Permisos:** el rol funciona como **plantilla**. Al crear el usuario se le copian los permisos que tenga su rol
   en ese momento. Después se cambian con `PUT /usuarios/{id}/permisos`, y los cambios posteriores a la plantilla del rol
   (`PUT /roles/{id}/permisos`) también le llegan.
@@ -201,7 +201,7 @@ Actualiza un usuario existente. **Solo cambia los campos que se envían.**
 - Si el `rol_id` no existe, responde 400.
 - Solo el `admin` puede modificar o eliminar a un admin, y dar los roles `admin` y `empresa`: los demás reciben 403.
 - **Empresa:** al cambiar el rol se conserva. Si el admin lo pasa a bodeguero o empresa y no tiene ninguna, debe enviar
-  `empresa_id` (422 si falta o no existe, 400 si no está activa). Si pasa a admin o cliente, queda sin empresa.
+  `empresa_id` (422 si falta o no existe, 400 si no está activa). Si pasa a admin, queda sin empresa.
 - Cambiar el `rol_id` **no cambia los permisos** del usuario. Esos se manejan con `PUT /usuarios/{id}/permisos`.
 - El admin **no puede desactivarse a sí mismo** (`estado: false` sobre su propio id).
 - El servidor guarda en `actualizado_por` el id del usuario que hace el cambio y actualiza `actualizado_en`.
@@ -412,7 +412,7 @@ Elimina un usuario de forma **definitiva** (no es un borrado lógico).
 - El admin **no puede eliminarse a sí mismo** (400).
 - **Ningún usuario administrador se puede eliminar**, ni siquiera lo puede hacer otro admin: responde 400
   `El usuario administrador no se puede eliminar`. A quien no es admin le responde 403, como antes.
-- Si tiene facturas (como cliente o porque las creó), no se elimina y responde 400. Se puede desactivar.
+- Si tiene facturas (porque las creó), no se elimina y responde 400. Se puede desactivar.
 - Las bodegas que tenía a cargo **no** se borran ni se desactivan: quedan sin bodeguero (`bodeguero_id: null`), a la espera de otro.
 - Para quitarle el acceso sin borrarlo, usa `PATCH /usuarios/{id}/estado` con `{"estado": false}`.
 

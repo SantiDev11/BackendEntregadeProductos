@@ -7,7 +7,7 @@ Hay tres roles base:
 - La **empresa** se registra y, cuando el admin la aprueba, gestiona sus bodegueros, bodegas, tipos y facturas, y edita sus datos.
 - El **bodeguero** maneja sus bodegas, su catálogo de tipos y emite facturas: ventas y traslados entre bodegas.
 
-Los clientes no tienen cuenta: sus datos van en cada venta. (El rol `cliente` de versiones anteriores queda inactivo.)
+Los clientes no tienen cuenta: sus datos van en cada venta. (El rol `cliente` de versiones anteriores se retiró.)
 
 El admin puede crear **roles personalizados** (por ejemplo, "auditor"): ven todo lo de su alcance y solo hacen lo que permitan sus permisos.
 
@@ -52,7 +52,7 @@ Hecho con **FastAPI + SQLAlchemy + MySQL**. Lo consume un frontend en Vue.
    | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` (opcional: días que dura el refresh token) |
 
 4. **Datos iniciales (seed):**
-   - Crea las tablas, los roles, el catálogo de 32 permisos y los usuarios de prueba.
+   - Crea las tablas, los roles, el catálogo de 27 permisos y los usuarios de prueba.
    - Se puede correr varias veces: lo que ya existe no se duplica.
 
    ```powershell
@@ -147,9 +147,9 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 
 1. El bodeguero inicia sesión (`POST /login`) y crea su bodega (`POST /bodegas`).
 2. Crea los tipos de su catálogo (`POST /tipos`).
-3. Crea la factura (`POST /facturas`): una venta, con los datos del cliente, o un traslado a otra bodega. Queda en `pendiente`.
-4. Cuando la entrega, la completa (`POST /facturas/{id}/completar`) o la rechaza (`POST /facturas/{id}/rechazar`). Si es un
-   traslado, lo hace el bodeguero de la bodega de destino.
+3. Crea la factura (`POST /facturas`): una venta, con los datos del cliente, que queda `completada`, o un traslado a otra bodega, que queda `pendiente`.
+4. El bodeguero de la bodega de destino completa el traslado (`POST /facturas/{id}/completar`) o lo rechaza
+   (`POST /facturas/{id}/rechazar`).
 5. Puede descargar el PDF en cualquier momento (`GET /facturas/{id}/pdf`).
 
 ## Reglas principales
@@ -200,12 +200,12 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
   - El admin ve todas; la empresa y los roles personalizados, todas las de su alcance.
   - El bodeguero ve las que creó y los traslados hacia las bodegas que tiene a cargo.
   - Si la factura no es del usuario, la respuesta es **404**.
-- **Estados:** `pendiente` → `completada` o `rechazada`. Solo se edita o elimina en `pendiente`.
+- **Estados:** las ventas nacen `completada`; los traslados, `pendiente` → `completada` o `rechazada`. Solo se edita o elimina en `pendiente`.
 - **Tipos de factura** (`tipo_factura`):
   - `venta`: lleva los datos del cliente ocasional (`cliente_nombre` y `cliente_documento` obligatorios; `cliente_telefono` y
-    `cliente_correo` opcionales). La completa o rechaza quien la creó, o la empresa.
+    `cliente_correo` opcionales). Queda completada al crearla: no hay paso de entregar.
   - `traslado`: lleva `bodega_destino_id`, de la misma empresa y distinta a la de origen. No lleva cliente ni pago. Lo completa o
-    rechaza el bodeguero de la bodega de destino, o la empresa.
+    rechaza el bodeguero de la bodega de destino, o la empresa, con el permiso `facturas_rechazar`.
 - **Productos:** cada línea lleva `tipo_id` (del catálogo) o `producto_nombre` (libre). Con `guardar_en_catalogo: true`, el producto
   libre se crea además como tipo de la bodega (requiere `tipos_create`).
 - **Datos de la factura:**
@@ -222,7 +222,7 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 ### Estadísticas
 - Un solo endpoint, `GET /estadisticas/resumen`, con el permiso `estadisticas_view`.
 - `generado_para` dice qué dashboard pintar: `admin`, `empresa` o `bodeguero` (los roles personalizados reciben `bodeguero`).
-- Siempre trae `periodo`, `filtros_disponibles`, `kpis`, `desglose_principal`, `serie_temporal` y `alertas_detalle`, más los bloques
+- Siempre trae `periodo`, `filtros_disponibles`, `kpis`, `desglose_principal`, `estados_facturas`, `serie_temporal` y `alertas_detalle`, más los bloques
   del dashboard de su perfil (los de los otros perfiles llegan en `null`). Sin fechas, todo el histórico.
 - `agrupar_por=dia|mes|anio` agrupa `serie_temporal`; sin él, por día hasta 62 días y por mes si el periodo es más largo.
 - El dinero (`total_facturado`, `por_tipo`) solo suma las ventas completadas; los traslados cuentan como facturas, no como ventas.
@@ -279,4 +279,5 @@ Get-Content migraciones\012_auditoria_empresas.sql | mysql -u root entrega_produ
 python migraciones\013_permisos_mi_empresa.py         # ya no hace nada: la reemplaza la 014
 python migraciones\014_quitar_permisos_mi_empresa.py
 python migraciones\015_ajustes_facturas.py
+python migraciones\016_quitar_cliente_y_entregar.py  # solo muestra qué haría; con --aplicar lo guarda
 ```

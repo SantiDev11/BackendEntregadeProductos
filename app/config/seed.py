@@ -74,7 +74,7 @@ def aplicar_plantillas(db, roles, permisos):
     """Agrega a la plantilla de cada rol los permisos que le falten (no quita los que ya tenga)."""
     for nombre_rol, nombres in PLANTILLAS.items():
         if nombre_rol not in roles:
-            continue  # el rol cliente (retirado), o migraciones viejas sobre una base que aún no tiene ese rol
+            continue  # migraciones viejas sobre una base que aún no tiene ese rol
         rol = roles[nombre_rol]
         faltantes = [permisos[n] for n in nombres if permisos[n] not in rol.permisos]
         rol.permisos.extend(faltantes)

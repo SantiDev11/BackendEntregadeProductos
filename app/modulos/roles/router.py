@@ -114,6 +114,7 @@ Crea un rol nuevo **sin permisos**. Los permisos se asignan después con `PUT /r
 
 **Reglas:**
 - El nombre debe ser único **sin distinguir mayúsculas**: si ya existe "supervisor", "SUPERVISOR" da 400.
+- `cliente` está reservado (ese rol se retiró): da 400.
 - `creado_por`, `actualizado_por`, `creado_en` y `actualizado_en` los pone el servidor.
   Si se envían en el cuerpo, se ignoran.
 
@@ -159,7 +160,7 @@ Para cambiar sus permisos se usa `PUT /roles/{rol_id}/permisos`.
 **Reglas:**
 - Un campo que no se envía, o que llega en `null`, no se cambia.
 - El nombre no puede ser igual al de **otro** rol (sin distinguir mayúsculas). Volver a enviar el mismo nombre del rol no es error.
-- Solo el `admin` puede cambiarle el nombre a un rol base (`admin`, `bodeguero`, `empresa`, `cliente`): los demás reciben 403.
+- Solo el `admin` puede cambiarle el nombre a un rol base (`admin`, `bodeguero`, `empresa`): los demás reciben 403.
 - El servidor guarda en `actualizado_por` el id del usuario que hace el cambio y actualiza `actualizado_en`.
   `creado_por` y `creado_en` no cambian.
 
@@ -204,8 +205,7 @@ Activa o desactiva el rol sin tocar sus demás datos. Es lo mismo que enviar sol
   sin bodeguero. Mientras el rol esté inactivo, activar a uno de ellos da 400.
 - **Reactivarlo devuelve a activo solo a los que desactivó el rol.** Los que estaban inactivos desde antes siguen así; los de una
   empresa que no está activa siguen inactivos hasta que se reactive la empresa. Sus bodegas no vuelven solas.
-- El rol `admin` **no se puede desactivar** (400), ni el **propio rol** de quien hace el cambio (400). Los demás roles base sí
-  (el rol `cliente` está retirado y queda inactivo):
+- El rol `admin` **no se puede desactivar** (400), ni el **propio rol** de quien hace el cambio (400). Los demás roles base sí:
   - `empresa` inactivo: `POST /register` y `POST /empresas` dan 400.
   - `bodeguero` inactivo: ni el admin ni la empresa pueden crear bodegueros.
 - El rol `empresa` no entra a este módulo (403).

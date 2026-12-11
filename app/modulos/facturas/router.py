@@ -20,8 +20,7 @@ puede_ver = require_permiso("facturas_view")
 puede_crear = require_permiso("facturas_create")
 puede_pdf = require_permiso("facturas_pdf")
 puede_editar = require_permiso("facturas_edit")
-puede_completar = require_permiso("facturas_entregar")
-puede_rechazar = require_permiso("facturas_rechazar")
+puede_responder = require_permiso("facturas_rechazar")  # completar o rechazar
 puede_eliminar = require_permiso("facturas_delete")
 
 # El admin solo consulta facturas y descarga el PDF: lo demás le responde 403 aunque tenga el permiso
@@ -181,7 +180,9 @@ def descargar_pdf(
     status_code=status.HTTP_201_CREATED,
     summary="Crear una venta o un traslado",
     description="""
-Crea una factura en estado **`pendiente`**: una **venta** a un cliente ocasional o un **traslado** entre dos bodegas.
+Crea una **venta** a un cliente ocasional o un **traslado** entre dos bodegas. No hay que "entregarla" después:
+- La **venta** queda de una vez **`completada`**. Ya no se puede editar, eliminar ni rechazar: conviene pedir confirmación antes.
+- El **traslado** queda **`pendiente`** hasta que la bodega de destino lo complete o lo rechace.
 
 **Permiso requerido:** `facturas_create`. El `admin` **no puede** crear facturas (403). Requiere `Authorization: Bearer <token>`.
 
@@ -232,7 +233,7 @@ def crear_factura(
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(puede_crear),
 ):
-    """Crea la factura en estado pendiente, con su número, sus líneas, sus totales y su CUFE."""
+    """Crea la venta (completada) o el traslado (pendiente), con su número, sus líneas, sus totales y su CUFE."""
     return services.crear_factura(datos, db, usuario)
 
 
@@ -294,11 +295,13 @@ def actualizar_factura(
     description="""
 Pasa la factura de **`pendiente`** a **`completada`** (estado final) y guarda `fecha_respuesta`. No lleva cuerpo.
 
-- **Venta:** la completa quien la creó (o la empresa) cuando entrega los productos.
+Solo hace falta en los traslados: las ventas nacen completadas.
+
+- **Venta** (solo las que quedaron pendientes de antes): la completa quien la creó (o la empresa).
 - **Traslado:** lo completa el **bodeguero de la bodega de destino** (o la empresa) cuando los recibe. El bodeguero que lo envió
   recibe 403.
 
-**Permiso requerido:** `facturas_entregar`. El `admin` **no puede** (403). Requiere `Authorization: Bearer <token>`.
+**Permiso requerido:** `facturas_rechazar` (el mismo de rechazar). El `admin` **no puede** (403). Requiere `Authorization: Bearer <token>`.
 
 **Alcance (se deduce del token):** `admin` ve todas (en el listado puede filtrar con `empresa_id`); `empresa`, las de su empresa;
 el bodeguero, las que creó **y los traslados hacia las bodegas que tiene a cargo**. Si no la puede ver: **404**.
@@ -309,7 +312,7 @@ el bodeguero, las que creó **y los traslados hacia las bodegas que tiene a carg
 def completar_factura(
     factura_id: int = Path(description="Id de la factura.", examples=[1]),
     db: Session = Depends(get_db),
-    usuario: Usuario = Depends(puede_completar),
+    usuario: Usuario = Depends(puede_responder),
 ):
     return services.completar_factura(factura_id, db, usuario)
 
@@ -323,7 +326,7 @@ def completar_factura(
 Pasa la factura de **`pendiente`** a **`rechazada`** (estado final) y guarda el motivo y `fecha_respuesta`. Para corregirla se
 crea una factura nueva.
 
-- **Venta:** la rechaza quien la creó (o la empresa).
+- **Venta** (solo las que quedaron pendientes de antes): la rechaza quien la creó (o la empresa).
 - **Traslado:** lo rechaza el **bodeguero de la bodega de destino** (o la empresa). El bodeguero que lo envió recibe 403; si se
   equivocó, lo puede editar o eliminar.
 
@@ -344,7 +347,7 @@ def rechazar_factura(
     datos: RechazoIn,
     factura_id: int = Path(description="Id de la factura.", examples=[1]),
     db: Session = Depends(get_db),
-    usuario: Usuario = Depends(puede_rechazar),
+    usuario: Usuario = Depends(puede_responder),
 ):
     return services.rechazar_factura(datos, factura_id, db, usuario)
 

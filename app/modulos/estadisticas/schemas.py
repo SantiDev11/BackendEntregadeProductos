@@ -47,9 +47,17 @@ class DesgloseOut(BaseModel):
         examples=[[{"nombre": "Bodega Norte", "emitidas": 90, "completadas": 86, "rechazadas": 4, "efectividad": "95.6%"}]])
 
 
+class EstadosFacturasOut(BaseModel):
+    """Las facturas del panel (con el periodo y los filtros), por estado."""
+    pendiente: int = Field(examples=[12])
+    completada: int = Field(examples=[230])
+    rechazada: int = Field(examples=[8])
+
+
 class PuntoFechaOut(BaseModel):
     fecha: date = Field(description="El día, o el primer día del mes o del año (según `agrupado_por`).", examples=["2026-11-01"])
     facturas: int = Field(description="Todas las emitidas en ese día, mes o año.", examples=[18])
+    pendiente: int = Field(examples=[3])
     completadas: int = Field(examples=[14])
     rechazadas: int = Field(examples=[1])
     total_facturado: Numero = Field(description="Suma en $ (total con IVA) de sus ventas completadas.", examples=[5250000])
@@ -161,6 +169,7 @@ class ResumenOut(BaseModel):
     filtros_disponibles: FiltrosDisponiblesOut
     kpis: List[KpiOut] = Field(description="Las 4 tarjetas del rol.")
     desglose_principal: DesgloseOut
+    estados_facturas: EstadosFacturasOut
     agrupado_por: str = Field(description="Cómo viene `serie_temporal`: `dia`, `mes` o `anio`.", examples=["mes"])
     serie_temporal: List[PuntoFechaOut] = Field(description="Las facturas según su fecha de emisión, sin huecos.")
     alertas_detalle: List[AlertaOut] = Field(description="Empresa y bodeguero: las últimas 5 rechazadas. A los demás, vacía.")

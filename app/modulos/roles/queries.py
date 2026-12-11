@@ -2,6 +2,7 @@
 from sqlalchemy import delete, func, insert, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.permisos import ROLES_RETIRADOS
 from app.modulos.bodegas.models import Bodega
 from app.modulos.empresas.models import Empresa
 from app.modulos.permisos.models import Permiso
@@ -24,8 +25,8 @@ def existe_nombre(db: Session, nombre: str, excluir_id: int | None = None) -> bo
 
 
 def listar(db: Session, q: str | None, estado: bool | None, page: int, limit: int) -> tuple[int, list[Rol]]:
-    """Devuelve (total que cumple los filtros, roles de la página con sus permisos), ordenados por id."""
-    query = db.query(Rol)
+    """Devuelve (total que cumple los filtros, roles de la página con sus permisos), ordenados por id. Sin los roles retirados."""
+    query = db.query(Rol).filter(Rol.nombre.not_in(ROLES_RETIRADOS))
     if q:
         query = query.filter(coincide(q, Rol.nombre))  # contiene, sin importar mayúsculas, tildes ni signos
     if estado is not None:

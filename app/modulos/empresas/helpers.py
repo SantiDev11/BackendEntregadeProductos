@@ -62,7 +62,7 @@ def validar(db: Session | None = None, *, usuario: Usuario | None = None, empres
     """El único validador de Empresas: revisa solo lo que se le envía y, si algo no se cumple, lanza el error.
     Devuelve lo que encontró: {"empresa_id": ...} cuando se revisa empresa_id_body.
     - usuario: 403 si pertenece a una empresa que no está activa (pendiente, rechazada o suspendida). Los usuarios sin
-      empresa (admin, clientes...) pasan. No necesita db.
+      empresa (admin...) pasan. No necesita db.
     - empresa_id_body: el empresa_id que envía el admin al crear. 422 si falta, si no es un número entero o si no
       existe, y 400 si la empresa no está activa.
     - correo: 400 si ya lo tiene otra empresa o un usuario que no es de esta empresa (excluir_id: la empresa que se edita).

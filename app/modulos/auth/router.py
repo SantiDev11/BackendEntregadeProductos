@@ -111,7 +111,7 @@ def refresh(datos: RefreshRequest, db: Session = Depends(get_db)):
 Devuelve los datos del usuario dueño del token.
 Sirve para que el frontend recupere la sesión, por ejemplo al recargar la página.
 
-**Quién puede usarlo:** cualquier usuario con sesión (`admin`, `empresa`, `bodeguero` o `cliente`).
+**Quién puede usarlo:** cualquier usuario con sesión (`admin`, `empresa`, `bodeguero` o un rol personalizado).
 Requiere `Authorization: Bearer <token>`.
 
 **Parámetros:** ninguno. El usuario se toma del token.
@@ -123,7 +123,7 @@ Requiere `Authorization: Bearer <token>`.
 - Rol `empresa`: su empresa completa: `id`, `razon_social`, `nit`, `representante`, `correo`, `telefono`, `direccion`,
   `estado`, `fecha_registro`, `motivo_rechazo` (`null` si no fue rechazada), `total_bodegas` y `total_bodegueros`.
 - Bodeguero de una empresa: `{id, razon_social, nit, estado}`.
-- Admin, clientes y usuarios sin empresa: `null`.
+- Admin y usuarios sin empresa: `null`.
 """,
     response_description="Datos del usuario autenticado, con sus permisos",
     responses={401: ERROR_401},
@@ -177,7 +177,7 @@ def actualizar_perfil(datos: PerfilUpdate, usuario: Usuario = Depends(get_curren
     description="""
 Cambia la contraseña del usuario dueño del token.
 
-**Quién puede usarlo:** cualquier usuario con sesión (`admin`, `empresa`, `bodeguero` o `cliente`). Requiere
+**Quién puede usarlo:** cualquier usuario con sesión (`admin`, `empresa`, `bodeguero` o un rol personalizado). Requiere
 `Authorization: Bearer <token>`. El rol `empresa` cambia aquí la contraseña con la que entra su cuenta.
 
 **Cuerpo:**
