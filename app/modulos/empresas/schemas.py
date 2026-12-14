@@ -96,7 +96,7 @@ class EmpresaResumen(BaseModel):
 
 
 class EmpresaPerfil(EmpresaResumen):
-    """Empresa completa de la cuenta con rol empresa, como va en /login y /me (vista "Mi perfil")."""
+    """Empresa completa del usuario (la cuenta empresa y sus bodegueros), como va en /login y /me (vista "Mi empresa")."""
     representante: Optional[str] = Field(default=None, examples=["Ana Torres"])
     correo: Optional[str] = Field(default=None, description="Correo de contacto de la empresa.", examples=["empresa@entrega.com"])
     telefono: Optional[str] = Field(default=None, examples=["3001234567"])
@@ -105,6 +105,7 @@ class EmpresaPerfil(EmpresaResumen):
     fecha_registro: datetime = Field(examples=["2026-11-24T10:30:00"])
     total_bodegas: int = Field(examples=[2])
     total_bodegueros: int = Field(examples=[3])
+    total_facturas: int = Field(examples=[12])
 
 
 class EmpresaCreate(BaseModel):

@@ -52,7 +52,9 @@ Devuelve los usuarios en páginas, con búsqueda por nombre o correo y filtros p
 
 **Reglas:**
 - Los resultados se ordenan por `id`.
-- `total` es la cantidad que cumple los filtros, no solo la de la página actual.
+- **No** trae las cuentas con rol `empresa` (se gestionan en `/empresas`) ni las del rol retirado `cliente`.
+- `total` es la cantidad que cumple los filtros, no solo la de la página actual. Todos los filtros (alcance, rol, búsqueda,
+  estado) se aplican antes de paginar: cada página trae `limit` usuarios si los hay.
 - Cada usuario trae `rol_id` y `rol` (el nombre del rol como texto). **Nunca** trae la contraseña.
 - **Alcance:** el `admin` ve todos y puede filtrar con `empresa_id`. Una `empresa` solo ve, crea, edita y elimina **bodegueros de su
   empresa**; con cualquier otro usuario recibe 404, y con otro `rol_id`, 403.

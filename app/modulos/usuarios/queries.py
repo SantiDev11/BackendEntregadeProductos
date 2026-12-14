@@ -3,6 +3,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.alcance import Alcance
+from app.core.permisos import ROLES_RETIRADOS
 from app.modulos.bodegas.models import Bodega
 from app.modulos.facturas.models import Orden
 from app.modulos.permisos.models import Permiso
@@ -49,8 +50,11 @@ def existe_documento(db: Session, numero_documento: str, excluir_id: int | None 
 
 def listar(db: Session, alcance: Alcance, q: str | None, estado: bool | None, rol: str | None, rol_id: int | None,
            page: int, limit: int) -> tuple[int, list[Usuario]]:
-    """Devuelve (total que cumple los filtros, usuarios de la página con rol y permisos), ordenados por id."""
-    query = db.query(Usuario).filter(*alcance.condiciones(Usuario.empresa_id))
+    """Devuelve (total que cumple los filtros, usuarios de la página con rol y permisos), ordenados por id.
+    Sin las cuentas de empresa (se gestionan en /empresas) ni las de roles retirados (cliente). Todos los filtros van en la
+    consulta, antes del COUNT y del LIMIT: cada página trae `limit` filas reales si las hay."""
+    ocultos = select(Rol.id).where(Rol.nombre.in_(("empresa", *ROLES_RETIRADOS)))
+    query = db.query(Usuario).filter(*alcance.condiciones(Usuario.empresa_id), Usuario.rol_id.not_in(ocultos))
     if alcance.solo_bodegueros:
         query = query.filter(Usuario.rol_id.in_(select(Rol.id).where(Rol.nombre == "bodeguero")))
     if rol:

@@ -47,7 +47,7 @@ En esta página no hace falta copiarlo: pulsa **Authorize**, escribe tu correo o
 en **password**, y pulsa **Authorize** otra vez.
 
 **Devuelve:** `access_token`, `refresh_token`, `token_type` (`bearer`) y `user`, con la misma estructura de `GET /me`
-(para el rol `empresa`, `empresa` trae todos los datos de su empresa).
+(`empresa` trae todos los datos de la empresa del usuario).
 """,
     response_description="Token JWT y datos del usuario",
     responses={
@@ -120,9 +120,9 @@ Requiere `Authorization: Bearer <token>`.
 `direccion` (o `null`), `empresa` y `permisos` (`[{id, nombre}]`, sus permisos efectivos). Nunca incluye la contraseña.
 
 `empresa` (el `nit` va con su dígito de verificación):
-- Rol `empresa`: su empresa completa: `id`, `razon_social`, `nit`, `representante`, `correo`, `telefono`, `direccion`,
-  `estado`, `fecha_registro`, `motivo_rechazo` (`null` si no fue rechazada), `total_bodegas` y `total_bodegueros`.
-- Bodeguero de una empresa: `{id, razon_social, nit, estado}`.
+- Rol `empresa` y bodegueros de una empresa: la empresa completa: `id`, `razon_social`, `nit`, `representante`, `correo`,
+  `telefono`, `direccion`, `estado`, `fecha_registro`, `motivo_rechazo` (`null` si no fue rechazada), `total_bodegas`,
+  `total_bodegueros` y `total_facturas`.
 - Admin y usuarios sin empresa: `null`.
 """,
     response_description="Datos del usuario autenticado, con sus permisos",

@@ -1,11 +1,11 @@
 # Esquemas de autenticación (entrada y salida de /login) y de "Mi perfil" (PATCH /me y PATCH /me/password)
-from typing import Annotated, Any, List, Optional, Union
+from typing import Annotated, Any, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
-from app.modulos.empresas.schemas import Correo, EmpresaPerfil, EmpresaResumen
+from app.modulos.empresas.schemas import Correo, EmpresaPerfil
 from app.modulos.roles.schemas import PermisoResumen  # {id, nombre} de cada permiso
 from app.modulos.usuarios.schemas import BODEGA_ASIGNADA, BodegaAsignada, Contrasena, Telefono, Texto200
 
@@ -71,12 +71,11 @@ class UserOut(BaseModel):
                                     examples=["3001234567"])
     direccion: Optional[str] = Field(default=None, description="Dirección del usuario, o `null` si no tiene.",
                                      examples=["Calle 10 # 5-20"])
-    # El rol empresa recibe su empresa completa (EmpresaPerfil); el bodeguero, solo el resumen
-    empresa: Optional[Union[EmpresaPerfil, EmpresaResumen]] = Field(
+    empresa: Optional[EmpresaPerfil] = Field(
         default=None,
-        description="Empresa del usuario, o `null` si no tiene (admin...). Para el rol `empresa`, completa: `id`, "
-                    "`razon_social`, `nit`, `representante`, `correo`, `telefono`, `direccion`, `estado`, `fecha_registro`, "
-                    "`motivo_rechazo`, `total_bodegas` y `total_bodegueros`. Para los demás, `{id, razon_social, nit, estado}`.")
+        description="Empresa del usuario (la cuenta empresa y sus bodegueros), completa: `id`, `razon_social`, `nit`, "
+                    "`representante`, `correo`, `telefono`, `direccion`, `estado`, `fecha_registro`, `motivo_rechazo`, "
+                    "`total_bodegas`, `total_bodegueros` y `total_facturas`. `null` si no tiene empresa (admin...).")
     bodega: Optional[BodegaAsignada] = Field(default=None, description=BODEGA_ASIGNADA)
     permisos: List[PermisoResumen] = Field(default_factory=list,
                                            description="Permisos efectivos del usuario `{id, nombre}` (lista vacía si no tiene).")

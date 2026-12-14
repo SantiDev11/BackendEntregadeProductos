@@ -6,7 +6,6 @@ from app.modulos.auth import errors, queries
 from app.modulos.auth.schemas import CAMPOS_EMPRESA, PerfilUpdate, UserOut
 from app.modulos.empresas import helpers as empresas
 from app.modulos.empresas.models import Empresa
-from app.modulos.empresas.schemas import EmpresaResumen
 from app.modulos.roles.schemas import PermisoResumen
 from app.modulos.usuarios.models import Usuario
 from app.modulos.usuarios.schemas import BodegaAsignada
@@ -62,12 +61,8 @@ def empresa_propia(usuario: Usuario) -> Empresa | None:
 
 def usuario_salida(db: Session, usuario: Usuario) -> UserOut:
     """Datos del usuario que se devuelven al frontend, con sus permisos (el rol va como texto).
-    La cuenta con rol empresa recibe su empresa completa, con sus totales; los demás, solo el resumen."""
-    propia = empresa_propia(usuario)
-    if propia is not None:
-        empresa = empresas.empresa_perfil(db, propia)
-    else:
-        empresa = EmpresaResumen.model_validate(usuario.empresa) if usuario.empresa else None
+    Quien pertenece a una empresa (la cuenta empresa y sus bodegueros) la recibe completa, con sus totales."""
+    empresa = empresas.empresa_perfil(db, usuario.empresa) if usuario.empresa else None
     return UserOut(
         id=usuario.id,
         nombre=usuario.nombre,

@@ -43,13 +43,13 @@ def empresa_salida(empresa: Empresa, totales: dict[str, int]) -> EmpresaOut:
 
 
 def empresa_perfil(db: Session, empresa: Empresa) -> EmpresaPerfil:
-    """La empresa completa de la cuenta con rol empresa, para /login y /me, con sus totales de bodegas y bodegueros."""
+    """La empresa completa del usuario, para /login y /me, con sus totales de bodegas, bodegueros y facturas."""
     totales = queries.totales(db, [empresa.id])[empresa.id]
     return EmpresaPerfil(
         id=empresa.id, razon_social=empresa.razon_social, nit_completo=empresa.nit_completo, estado=empresa.estado,
         representante=empresa.representante, correo=empresa.correo, telefono=empresa.telefono, direccion=empresa.direccion,
         motivo_rechazo=empresa.motivo_rechazo, fecha_registro=empresa.creado_en,
-        total_bodegas=totales["total_bodegas"], total_bodegueros=totales["total_bodegueros"])
+        **totales)
 
 
 # Para saber si se envió empresa_id_body: ahí None no significa "no revisar", sino "falta" (422)
