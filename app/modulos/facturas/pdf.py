@@ -1,5 +1,7 @@
 # Genera el PDF de una factura con fpdf2 a partir del dict que arma services/facturas.factura_salida
+import base64
 from decimal import Decimal
+from io import BytesIO
 
 from fpdf import FPDF
 
@@ -77,6 +79,25 @@ def _bodega(pdf: FPDF, titulo: str, bodega: dict):
         _par(pdf, "Recibe:", f"{bodega['recibe_nombre']} {bodega.get('recibe_documento') or ''} "
                              f"{('- ' + bodega['recibe_cargo']) if bodega.get('recibe_cargo') else ''}")
     pdf.ln(2)
+
+
+def _firma(pdf: FPDF, firma: str):
+    """Imprime la firma (data URL PNG, ya validada al guardarla) en un recuadro de 70 x 25 mm, sin deformarla.
+    Si la imagen no se puede leer, deja el recuadro vacío: el PDF se genera igual."""
+    if pdf.will_page_break(31):
+        pdf.add_page()
+    x, y = pdf.l_margin, pdf.get_y() + 1
+    try:
+        imagen = BytesIO(base64.b64decode(firma.split(",", 1)[1]))
+        pdf.image(imagen, x=x, y=y, w=70, h=25, keep_aspect_ratio=True)
+    except Exception:  # noqa: BLE001  (una firma ilegible no debe impedir descargar la factura)
+        pass
+    pdf.set_draw_color(150)
+    pdf.line(x, y + 26, x + 70, y + 26)
+    pdf.set_draw_color(0)
+    pdf.set_y(y + 27)
+    pdf.set_font("Helvetica", "", 7.5)
+    pdf.cell(70, 4, _t("Firma de quien recibe"), align="C", new_x="LMARGIN", new_y="NEXT")
 
 
 def generar_pdf(f: dict) -> bytes:
@@ -180,5 +201,8 @@ def generar_pdf(f: dict) -> bytes:
         _par(pdf, "Rechazada:" if f["estado"] == "rechazada" else "Completada:", _fecha(tr.get("fecha_respuesta")) or "-")
     if tr.get("motivo_rechazo"):
         _par(pdf, "Motivo de rechazo:", tr["motivo_rechazo"])
+    if f["estado"] == "completada" and tr.get("firma"):
+        pdf.ln(2)
+        _firma(pdf, tr["firma"])
 
     return bytes(pdf.output())
