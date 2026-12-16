@@ -1,19 +1,19 @@
 # Endpoints de Facturas (la orden ES la factura): borrador editable + acciones que la hacen avanzar de estado.
 # Las consultas a la BD están en queries.py; cálculos, reglas y validaciones en helpers.py; el PDF en pdf.py.
-from fastapi import APIRouter, Depends, Path, Query, Response, status
+from fastapi import APIRouter, Body, Depends, Path, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.config.database import get_db
 from app.core.alcance import Alcance, filtro_empresa
 from app.core.deps import get_current_user, no_admin, require_permiso
 from app.core.docs import ERROR_401
-from app.modulos.facturas.schemas import BodegasDestinoOut, FacturaCreate, FacturaOut, FacturaPaginado, FacturaUpdate, RechazoIn
+from app.modulos.facturas.schemas import BodegasDestinoOut, FacturaCreate, FacturaOut, FacturaPaginado, FacturaUpdate, FirmaIn, RechazoIn
 from app.modulos.usuarios.models import Usuario
 from app.modulos.facturas import services
 from app.modulos.facturas.errors import (DOC_404, DOC_422_ID, DOC_400_ESTADO, DOC_403_CREAR, DOC_403_EDITAR,
                                          DOC_403_LISTAR_DESTINOS, DOC_403_RESPONDER, DOC_422_LISTAR_FACTURAS,
                                          DOC_400_BODEGA, DOC_400_CREAR, DOC_422_CREAR, DOC_400_ACTUALIZAR,
-                                         DOC_422_ACTUALIZAR, DOC_422_RECHAZAR)
+                                         DOC_422_ACTUALIZAR, DOC_422_COMPLETAR, DOC_422_RECHAZAR)
 
 # Permiso que exige cada acción (los permisos se leen de la BD en cada petición; el rol admin siempre pasa)
 puede_ver = require_permiso("facturas_view")
@@ -46,7 +46,7 @@ Devuelve las facturas en páginas, de la más reciente a la más antigua, con b�
 **Permiso requerido:** `facturas_view`. El rol `admin` siempre tiene acceso. Requiere `Authorization: Bearer <token>`.
 
 **Alcance (se deduce del token):** `admin` ve todas (en el listado puede filtrar con `empresa_id`); `empresa`, las de su empresa;
-el bodeguero, las que creó **y los traslados hacia las bodegas que tiene a cargo**. Si no la puede ver: **404**.
+el bodeguero, las que creó, **las que salen de las bodegas que tiene a cargo y los traslados hacia ellas**. Si no la puede ver: **404**.
 
 **Parámetros (todos opcionales):**
 - `q`: busca en el **número** de la factura, el **nombre** o el **documento del cliente**, o la **razón social de la empresa** (contiene). No importan
@@ -121,7 +121,7 @@ validación electrónica (simulada), datos del software y trazabilidad.
 **Permiso requerido:** `facturas_view`. El rol `admin` siempre tiene acceso. Requiere `Authorization: Bearer <token>`.
 
 **Alcance (se deduce del token):** `admin` ve todas (en el listado puede filtrar con `empresa_id`); `empresa`, las de su empresa;
-el bodeguero, las que creó **y los traslados hacia las bodegas que tiene a cargo**. Si no la puede ver: **404**.
+el bodeguero, las que creó, **las que salen de las bodegas que tiene a cargo y los traslados hacia ellas**. Si no la puede ver: **404**.
 
 **Devuelve:** la factura, o 404.
 """,
@@ -146,7 +146,7 @@ Genera el PDF de la factura o del traslado.
 **Permiso requerido:** `facturas_pdf`. El rol `admin` siempre tiene acceso. Requiere `Authorization: Bearer <token>`.
 
 **Alcance (se deduce del token):** `admin` ve todas (en el listado puede filtrar con `empresa_id`); `empresa`, las de su empresa;
-el bodeguero, las que creó **y los traslados hacia las bodegas que tiene a cargo**. Si no la puede ver: **404**.
+el bodeguero, las que creó, **las que salen de las bodegas que tiene a cargo y los traslados hacia ellas**. Si no la puede ver: **404**.
 
 **Devuelve:** `Content-Type: application/pdf` y `Content-Disposition: attachment; filename="FE-0001.pdf"`.
 Como necesita el header `Authorization`, el frontend debe descargarlo como **blob**.
@@ -251,7 +251,7 @@ Edita una factura que todavía está en **`pendiente`**. **Solo cambia los campo
 puede editarlo: solo quien lo creó o la empresa (403). Requiere `Authorization: Bearer <token>`.
 
 **Alcance (se deduce del token):** `admin` ve todas (en el listado puede filtrar con `empresa_id`); `empresa`, las de su empresa;
-el bodeguero, las que creó **y los traslados hacia las bodegas que tiene a cargo**. Si no la puede ver: **404**.
+el bodeguero, las que creó, **las que salen de las bodegas que tiene a cargo y los traslados hacia ellas**. Si no la puede ver: **404**.
 
 **Reglas:**
 - En cualquier otro estado responde 400.
@@ -293,7 +293,7 @@ def actualizar_factura(
     response_model=FacturaOut,
     summary="Completar la factura",
     description="""
-Pasa la factura de **`pendiente`** a **`completada`** (estado final) y guarda `fecha_respuesta`. No lleva cuerpo.
+Pasa la factura de **`pendiente`** a **`completada`** (estado final) y guarda `fecha_respuesta` y la firma de quien recibe.
 
 Solo hace falta en los traslados: las ventas nacen completadas.
 
@@ -301,20 +301,25 @@ Solo hace falta en los traslados: las ventas nacen completadas.
 - **Traslado:** lo completa el **bodeguero de la bodega de destino** (o la empresa) cuando los recibe. El bodeguero que lo envió
   recibe 403.
 
+**Cuerpo (opcional):** `{"firma": "data:image/png;base64,..."}`: imagen PNG de la firma de quien recibe, máximo 500 KB. Se puede
+omitir el cuerpo. Queda en `trazabilidad.firma` de `GET /facturas/{id}` para todos los que pueden ver la factura (también quien
+creó el traslado).
+
 **Permiso requerido:** `facturas_rechazar` (el mismo de rechazar). El `admin` **no puede** (403). Requiere `Authorization: Bearer <token>`.
 
 **Alcance (se deduce del token):** `admin` ve todas (en el listado puede filtrar con `empresa_id`); `empresa`, las de su empresa;
-el bodeguero, las que creó **y los traslados hacia las bodegas que tiene a cargo**. Si no la puede ver: **404**.
+el bodeguero, las que creó, **las que salen de las bodegas que tiene a cargo y los traslados hacia ellas**. Si no la puede ver: **404**.
 """,
     response_description="La factura en estado completada",
-    responses={400: DOC_400_ESTADO, 401: ERROR_401, 403: DOC_403_RESPONDER, 404: DOC_404, 422: DOC_422_ID},
+    responses={400: DOC_400_ESTADO, 401: ERROR_401, 403: DOC_403_RESPONDER, 404: DOC_404, 422: DOC_422_COMPLETAR},
 )
 def completar_factura(
+    datos: FirmaIn | None = Body(None),
     factura_id: int = Path(description="Id de la factura.", examples=[1]),
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(puede_responder),
 ):
-    return services.completar_factura(factura_id, db, usuario)
+    return services.completar_factura(datos, factura_id, db, usuario)
 
 
 @router.post(
@@ -333,7 +338,7 @@ crea una factura nueva.
 **Permiso requerido:** `facturas_rechazar`. El `admin` **no puede** (403). Requiere `Authorization: Bearer <token>`.
 
 **Alcance (se deduce del token):** `admin` ve todas (en el listado puede filtrar con `empresa_id`); `empresa`, las de su empresa;
-el bodeguero, las que creó **y los traslados hacia las bodegas que tiene a cargo**. Si no la puede ver: **404**.
+el bodeguero, las que creó, **las que salen de las bodegas que tiene a cargo y los traslados hacia ellas**. Si no la puede ver: **404**.
 
 **Cuerpo:** `{"motivo_rechazo": "texto"}`, **obligatorio**, de 10 a 255 caracteres (sin contar los espacios del inicio y del final).
 """,
@@ -366,7 +371,7 @@ Elimina una factura que todavía está en **`pendiente`**, junto con sus líneas
 solo quien la creó o la empresa. Requiere `Authorization: Bearer <token>`.
 
 **Alcance (se deduce del token):** `admin` ve todas (en el listado puede filtrar con `empresa_id`); `empresa`, las de su empresa;
-el bodeguero, las que creó **y los traslados hacia las bodegas que tiene a cargo**. Si no la puede ver: **404**.
+el bodeguero, las que creó, **las que salen de las bodegas que tiene a cargo y los traslados hacia ellas**. Si no la puede ver: **404**.
 
 **Devuelve:** 204 **sin cuerpo**.
 """,

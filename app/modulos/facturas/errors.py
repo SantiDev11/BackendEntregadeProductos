@@ -1,7 +1,7 @@
 # Errores del módulo Facturas: los mensajes, las funciones que los lanzan y los ejemplos que muestra /docs.
 from app.core.docs import respuesta_error
 from app.core.errors import error_422, error_400, error_403, error_404
-from app.modulos.facturas.schemas import (MSG_MOTIVO_CORTO, MSG_MOTIVO_FALTA, MSG_MOTIVO_LARGO, MSG_NUMERO,
+from app.modulos.facturas.schemas import (MSG_FIRMA_FORMATO, MSG_FIRMA_GRANDE, MSG_MOTIVO_CORTO, MSG_MOTIVO_FALTA, MSG_MOTIVO_LARGO, MSG_NUMERO,
                                           MSG_SIN_PRODUCTO)
 
 # ===== MENSAJES =====
@@ -126,6 +126,12 @@ DOC_422_ACTUALIZAR = respuesta_error(
     credito="fecha_vencimiento: es obligatoria cuando la forma de pago es crédito",
     cantidad="cantidad: debe ser mayor que 0",
     numero_como_texto=f"cantidad: {MSG_NUMERO}; precio_unitario: {MSG_NUMERO}",
+)
+DOC_422_COMPLETAR = respuesta_error(
+    "El id o la firma no son válidos",
+    id_invalido="factura_id: tiene un formato inválido",
+    formato=f"firma: {MSG_FIRMA_FORMATO}",
+    grande=f"firma: {MSG_FIRMA_GRANDE}",
 )
 DOC_422_RECHAZAR = respuesta_error(
     "El motivo no es válido",

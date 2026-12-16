@@ -9,7 +9,7 @@ from app.modulos.facturas.helpers import ahora, cargar_factura, get_factura_or_4
 from app.modulos.facturas.models import ESTADOS_ORDEN, TIPOS_FACTURA, Orden
 from app.modulos.facturas.pdf import generar_pdf
 from app.modulos.facturas.schemas import (BodegaDestinoOut, BodegasDestinoOut, FacturaCreate, FacturaPaginado,
-                                          FacturaResumen, FacturaUpdate, RechazoIn)
+                                          FacturaResumen, FacturaUpdate, FirmaIn, RechazoIn)
 from app.modulos.usuarios.models import Usuario
 
 
@@ -22,7 +22,7 @@ def listar_facturas(q: str | None, estado: str | None, tipo_factura: str | None,
     if tipo_factura and tipo_factura not in TIPOS_FACTURA:
         raise errors.tipo_factura_filtro_invalido()
 
-    # El dueño sale del token: admin todas, empresa las suyas, el bodeguero las que creó y los traslados que recibe
+    # El dueño sale del token: admin todas, empresa las suyas, el bodeguero las que creó, las de sus bodegas y los traslados que recibe
     total, ordenes = queries.listar(db, alcance, q=q, estado=estado, tipo_factura=tipo_factura, page=page, limit=limit)
     return FacturaPaginado(
         data=[FacturaResumen(**helpers.factura_resumen(o)) for o in ordenes],
@@ -139,20 +139,23 @@ def actualizar_factura(datos: FacturaUpdate, factura_id: int, db: Session, usuar
     return cargar_factura(db, factura_id)
 
 
-def completar_factura(factura_id: int, db: Session, usuario: Usuario):
-    return _responder(factura_id, db, usuario, "completada")
+def completar_factura(datos: FirmaIn | None, factura_id: int, db: Session, usuario: Usuario):
+    return _responder(factura_id, db, usuario, "completada", firma=datos.firma if datos else None)
 
 
 def rechazar_factura(datos: RechazoIn, factura_id: int, db: Session, usuario: Usuario):
     return _responder(factura_id, db, usuario, "rechazada", datos.motivo_rechazo)
 
 
-def _responder(factura_id: int, db: Session, usuario: Usuario, estado: str, motivo: str | None = None):
-    """Cierra una factura pendiente: completada (venta entregada o traslado recibido) o rechazada."""
+def _responder(factura_id: int, db: Session, usuario: Usuario, estado: str, motivo: str | None = None,
+               firma: str | None = None):
+    """Cierra una factura pendiente: completada (venta entregada o traslado recibido, con la firma de quien recibe) o
+    rechazada."""
     orden = get_factura_or_404(db, factura_id, usuario)
     validar(orden=orden, quien_responde=usuario, estados=("pendiente",))
     orden.estado_orden = estado
     orden.motivo_rechazo = motivo
+    orden.firma = firma
     orden.fecha_respuesta = ahora()
     orden.actualizado_por = usuario.id
     db.commit()

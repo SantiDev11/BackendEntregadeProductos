@@ -49,7 +49,7 @@ Devuelve el dashboard de estadísticas del usuario de la sesión. `generado_para
 | `bodeguero` (y roles personalizados) | `tipo_id`, `estado` | `todas`, `pendientes`, `completadas`, `rechazadas` |
 
 **Qué facturas cuenta (la misma regla de `GET /facturas`):**
-- `admin`: todas. `empresa`: las de su empresa. Bodeguero: las que creó y los traslados hacia sus bodegas. Rol
+- `admin`: todas. `empresa`: las de su empresa. Bodeguero: las que creó, las que salen de sus bodegas y los traslados hacia ellas. Rol
   personalizado: todas las de su alcance.
 - Cuentan las ventas y los traslados. El dinero (`total_facturado`, `por_tipo`), solo las **ventas completadas**.
 

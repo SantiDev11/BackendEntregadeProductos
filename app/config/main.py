@@ -56,7 +56,7 @@ API para gestionar la **entrega de productos desde bodegas a clientes**, con **f
 **Roles:**
 - **Admin:** gestiona empresas, usuarios, roles, permisos, bodegas y tipos. Las facturas solo las consulta y descarga.
 - **Empresa:** gestiona sus bodegueros, bodegas, tipos y facturas, y edita sus propios datos (`/me`).
-- **Bodeguero:** maneja sus bodegas y sus tipos, y emite facturas. Ve las que creó y los traslados hacia sus bodegas.
+- **Bodeguero:** maneja sus bodegas y sus tipos, y emite facturas. Ve las que creó, las que salen de sus bodegas y los traslados hacia ellas.
 
 **Seguridad:**
 - Para probar aquí: pulsa **Authorize**, escribe tu **correo** en *username* y tu **contraseña** en *password*

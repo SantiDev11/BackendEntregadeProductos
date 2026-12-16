@@ -1,7 +1,8 @@
 # Órdenes de entrega (la orden ES la factura) y sus líneas de detalle
 from sqlalchemy import (JSON, Column, Computed, Date, DateTime, ForeignKey, Integer, Numeric, String, Text,
                         UniqueConstraint, func, text)
-from sqlalchemy.orm import relationship
+from sqlalchemy.dialects.mysql import LONGTEXT
+from sqlalchemy.orm import deferred, relationship
 
 from app.config.database import Base
 from app.modulos.comun.mixins import EstadoAuditoriaMixin
@@ -67,6 +68,9 @@ class Orden(EstadoAuditoriaMixin, Base):
     # Trazabilidad del flujo
     fecha_respuesta = Column(DateTime, nullable=True)  # cuándo se completó o se rechazó
     motivo_rechazo = Column(String(255), nullable=True)  # por qué se rechazó
+    # Firma de quien recibió el traslado al completarlo: PNG en base64 (data URL). En las facturas de antes, la del cliente.
+    # deferred: el listado no la carga; solo se lee al armar la factura completa
+    firma = deferred(Column(LONGTEXT, nullable=True))
 
     # Validación electrónica SIMULADA (no se envía a la DIAN)
     cufe = Column(String(128), nullable=True)  # código único de la factura (hash simulado)

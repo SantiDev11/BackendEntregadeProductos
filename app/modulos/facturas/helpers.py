@@ -232,6 +232,7 @@ def factura_salida(orden: Orden) -> dict:
             "bodeguero_id": orden.bodeguero_id,
             "fecha_respuesta": orden.fecha_respuesta,
             "motivo_rechazo": orden.motivo_rechazo,
+            "firma": orden.firma,
         },
     }
 
@@ -269,8 +270,10 @@ def ahora() -> datetime:
 def puede_ver_factura(orden: Orden, usuario: Usuario) -> bool:
     """La misma regla de queries.condiciones_visibles, pero sobre una factura ya cargada."""
     creada = orden.bodeguero_id == usuario.id
+    de_su_bodega = orden.bodega is not None and orden.bodega.bodeguero_id == usuario.id  # sale de una bodega a su cargo
     alcance = alcance_de(usuario)
-    return alcance.incluye(orden) and (alcance.ve_toda_la_empresa or creada or recibe_el_traslado(orden, usuario))
+    return alcance.incluye(orden) and (alcance.ve_toda_la_empresa or creada or de_su_bodega
+                                       or recibe_el_traslado(orden, usuario))
 
 
 def recibe_el_traslado(orden: Orden, usuario: Usuario) -> bool:

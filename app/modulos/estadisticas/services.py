@@ -24,7 +24,7 @@ OTROS = "Otros"
 def resumen(db: Session, usuario: Usuario, fecha_inicio: str | None, fecha_fin: str | None, pedidos: Filtros,
             agrupar_por: str | None = None) -> ResumenOut:
     """Panel según el rol, con la misma regla de dueño de GET /facturas (así los números cuadran con su listado):
-    admin todas (o las de una empresa), empresa las suyas, bodeguero las que creó y los traslados que recibe, y los roles
+    admin todas (o las de una empresa), empresa las suyas, bodeguero las que creó, las de sus bodegas y los traslados que recibe, y los roles
     personalizados todas las de su alcance. Sin fechas, todo el histórico; con fechas, el rango aplica a todos los bloques."""
     alcance = alcance_de(usuario, pedidos.empresa_id)  # empresa_id solo cuenta aquí si ve todas las empresas
     perfil = perfil_de(alcance)

@@ -1,4 +1,6 @@
 # Esquemas de Facturas (la orden ES la factura): entrada, acciones, salida y listado paginado
+import base64
+import binascii
 import unicodedata
 from datetime import date, datetime
 from decimal import Decimal
@@ -41,6 +43,10 @@ FORMAS_PAGO = ("contado", "credito")
 MEDIOS_PAGO = ("efectivo", "transferencia", "tarjeta")
 IVAS_PERMITIDOS = (Decimal("0"), Decimal("5"), Decimal("19"))
 TIPOS_FACTURA = ("venta", "traslado")
+FIRMA_PREFIJO = "data:image/png;base64,"
+FIRMA_MAX_CARACTERES = 500_000  # ~500 KB de texto
+MSG_FIRMA_FORMATO = "debe ser una imagen PNG en base64 (data:image/png;base64,...)"
+MSG_FIRMA_GRANDE = "es demasiado grande (máximo 500 KB)"
 
 
 def _sin_tildes_minuscula(valor):
@@ -137,6 +143,24 @@ def _validar_motivo(valor: str) -> str:
 # Motivo de rechazo: se quitan los espacios al inicio y al final y luego debe tener de 10 a 255 caracteres
 MotivoRechazo = Annotated[str, BeforeValidator(_exigir_motivo), StringConstraints(strip_whitespace=True),
                           AfterValidator(_validar_motivo), WithJsonSchema({"type": "string", "minLength": 10, "maxLength": 255})]
+
+
+def _validar_firma(valor: str) -> str:
+    """La firma debe ser una imagen PNG en base64 con el prefijo data:image/png;base64,"""
+    if len(valor) > FIRMA_MAX_CARACTERES:
+        raise PydanticCustomError("firma", MSG_FIRMA_GRANDE)
+    if not valor.startswith(FIRMA_PREFIJO):
+        raise PydanticCustomError("firma", MSG_FIRMA_FORMATO)
+    try:
+        datos = base64.b64decode(valor[len(FIRMA_PREFIJO):], validate=True)
+    except (binascii.Error, ValueError):
+        raise PydanticCustomError("firma", MSG_FIRMA_FORMATO)
+    if not datos.startswith(b"\x89PNG"):
+        raise PydanticCustomError("firma", MSG_FIRMA_FORMATO)
+    return valor
+
+
+Firma = Annotated[str, AfterValidator(_validar_firma)]
 
 
 # ===== ENTRADA =====
@@ -298,6 +322,15 @@ class FacturaUpdate(BaseModel):
                                                description="Opcional. Si se envía, **reemplaza todas** las líneas (al menos 1).")
 
 
+class FirmaIn(BaseModel):
+    """Firma de quien recibe, al completar la factura."""
+    model_config = ConfigDict(json_schema_extra={"examples": [{"firma": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA..."}]})
+
+    firma: Optional[Firma] = Field(default=None, description="Opcional. Imagen PNG de la firma en base64 con el prefijo "
+                                                             "`data:image/png;base64,`. Máximo 500 KB.",
+                                   examples=["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA..."])
+
+
 class RechazoIn(BaseModel):
     """Motivo por el que se rechaza la factura."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"motivo_rechazo": "Llegaron 2 cajas menos de arroz"}]})
@@ -409,6 +442,8 @@ class TrazabilidadOut(BaseModel):
                               examples=[2])
     fecha_respuesta: Optional[datetime] = Field(default=None, description="Cuándo se completó o se rechazó.")
     motivo_rechazo: Optional[str] = Field(default=None, description="Motivo, si se rechazó.")
+    firma: Optional[str] = Field(default=None, description="Firma de quien recibió, si se completó con firma: PNG en base64 "
+                                                           "(`data:image/png;base64,...`).")
 
 
 EMPRESA_ID = "Id de la empresa que factura, o `null` si la factura no tiene empresa."
