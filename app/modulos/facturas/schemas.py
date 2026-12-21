@@ -204,7 +204,7 @@ class DetalleIn(BaseModel):
 
 
 class FacturaCreate(BaseModel):
-    """Datos para crear una venta o un traslado entre bodegas (la venta queda `completada`; el traslado, `pendiente`). El servidor calcula número,
+    """Datos para crear una venta o un traslado entre bodegas (quedan en `pendiente`). El servidor calcula número,
     totales y CUFE."""
     model_config = ConfigDict(json_schema_extra={"examples": [{
         "tipo_factura": "venta",
@@ -326,7 +326,7 @@ class FirmaIn(BaseModel):
     """Firma de quien recibe, al completar la factura."""
     model_config = ConfigDict(json_schema_extra={"examples": [{"firma": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA..."}]})
 
-    firma: Optional[Firma] = Field(default=None, description="Opcional. Imagen PNG de la firma en base64 con el prefijo "
+    firma: Optional[Firma] = Field(default=None, description="Obligatoria en las ventas, opcional en los traslados. Imagen PNG de la firma en base64 con el prefijo "
                                                              "`data:image/png;base64,`. Máximo 500 KB.",
                                    examples=["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA..."])
 

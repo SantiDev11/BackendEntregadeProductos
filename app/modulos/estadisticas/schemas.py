@@ -9,7 +9,7 @@ Numero = Union[int, float]
 
 
 class PeriodoOut(BaseModel):
-    fecha_inicio: date = Field(description="Primer día del periodo (incluido). Si no se pidió, el día de la primera factura.",
+    fecha_inicio: date = Field(description="Primer día del periodo (incluido). Si no se pidió, el día de la primera factura (venta o traslado).",
                                examples=["2026-11-01"])
     fecha_fin: date = Field(description="Último día del periodo (incluido). Si no se pidió, hoy.", examples=["2026-11-30"])
     todo_el_historico: bool = Field(description="`true` si no llegó ninguna fecha: los números son de todo el histórico.",
@@ -48,19 +48,57 @@ class DesgloseOut(BaseModel):
 
 
 class EstadosFacturasOut(BaseModel):
-    """Las facturas del panel (con el periodo y los filtros), por estado."""
+    """Las facturas del panel (ventas o, con `tipo_factura=traslado`, traslados), por estado."""
     pendiente: int = Field(examples=[12])
     completada: int = Field(examples=[230])
     rechazada: int = Field(examples=[8])
 
 
+class ResumenTrasladosOut(BaseModel):
+    """Los traslados entre bodegas del panel (con el periodo y los filtros), aparte de las ventas."""
+    total: int = Field(examples=[20])
+    pendientes: int = Field(examples=[5])
+    completados: int = Field(examples=[13])
+    rechazados: int = Field(examples=[2])
+
+
 class PuntoFechaOut(BaseModel):
     fecha: date = Field(description="El día, o el primer día del mes o del año (según `agrupado_por`).", examples=["2026-11-01"])
-    facturas: int = Field(description="Todas las emitidas en ese día, mes o año.", examples=[18])
+    facturas: int = Field(description="Todas las emitidas en ese día, mes o año (ventas o traslados, según `tipo_factura`).", examples=[18])
     pendiente: int = Field(examples=[3])
     completadas: int = Field(examples=[14])
     rechazadas: int = Field(examples=[1])
     total_facturado: Numero = Field(description="Suma en $ (total con IVA) de sus ventas completadas.", examples=[5250000])
+
+
+class RutaTrasladoOut(BaseModel):
+    """Los traslados de una bodega a otra."""
+    bodega_origen_id: int = Field(examples=[2])
+    bodega_origen: str = Field(examples=["Bodega Centro"])
+    bodega_destino_id: int = Field(examples=[3])
+    bodega_destino: str = Field(examples=["Bodega Norte"])
+    total: int = Field(examples=[8])
+    pendientes: int = Field(examples=[2])
+    completados: int = Field(examples=[5])
+    rechazados: int = Field(examples=[1])
+
+
+class IncidenciaTrasladoOut(BaseModel):
+    """Un traslado rechazado."""
+    factura_id: int = Field(examples=[42])
+    numero_factura: str = Field(examples=["FE-0042"])
+    bodega_origen: Optional[str] = Field(default=None, examples=["Bodega Centro"])
+    bodega_destino: Optional[str] = Field(default=None, examples=["Bodega Norte"])
+    motivo_rechazo: Optional[str] = Field(default=None, examples=["Caja golpeada al momento de la entrega"])
+    fecha: date = Field(description="Día en que se rechazó.", examples=["2026-11-23"])
+
+
+class EstadisticasTrasladosOut(ResumenTrasladosOut):
+    """Todo lo de los traslados. Viene siempre, sea cual sea `tipo_factura`."""
+    serie_temporal: List[PuntoFechaOut] = Field(description="Igual que la del panel (mismas fechas y campos), pero de los traslados; "
+                                                            "`total_facturado` siempre es 0.")
+    rutas: List[RutaTrasladoOut] = Field(description="Las 10 rutas (origen y destino) con más traslados.")
+    incidencias: List[IncidenciaTrasladoOut] = Field(description="Los últimos 5 traslados rechazados.")
 
 
 class AlertaOut(BaseModel):
@@ -73,7 +111,7 @@ class AlertaOut(BaseModel):
 
 # ===== DASHBOARD DEL ADMIN =====
 
-class GobernanzaOut(BaseModel):
+class GobernanzaOut(BaseModel): 
     empresas_activas: int = Field(description="Empresas activas hoy registradas hasta `fecha_fin` (sin fecha_fin: todas). "
                                               "No depende de los filtros.", examples=[12])
     empresas_pendientes: int = Field(description="Solicitudes por aprobar registradas hasta `fecha_fin`.", examples=[2])
@@ -148,7 +186,7 @@ class MetaTurnoOut(BaseModel):
 
 
 class ColaOperativaOut(BaseModel):
-    pendientes: int = Field(description="En `pendiente` (también los traslados que le falta recibir).", examples=[4])
+    pendientes: int = Field(description="En `pendiente`: ventas o traslados, según `tipo_factura`.", examples=[4])
     rechazadas: int = Field(examples=[1])
 
 
@@ -171,8 +209,11 @@ class ResumenOut(BaseModel):
     desglose_principal: DesgloseOut
     estados_facturas: EstadosFacturasOut
     agrupado_por: str = Field(description="Cómo viene `serie_temporal`: `dia`, `mes` o `anio`.", examples=["mes"])
-    serie_temporal: List[PuntoFechaOut] = Field(description="Las facturas según su fecha de emisión, sin huecos.")
-    alertas_detalle: List[AlertaOut] = Field(description="Empresa y bodeguero: las últimas 5 rechazadas. A los demás, vacía.")
+    serie_temporal: List[PuntoFechaOut] = Field(description="Las facturas del panel según su fecha de emisión, sin huecos.")
+    alertas_detalle: List[AlertaOut] = Field(description="Empresa y bodeguero: las últimas 5 rechazadas: del `tipo_factura` pedido o, sin él, "
+                                                         "ventas y traslados. A los demás, vacía.")
+    resumen_traslados: ResumenTrasladosOut = Field(description="Los conteos de `estadisticas_traslados`.")
+    estadisticas_traslados: EstadisticasTrasladosOut
     # admin
     gobernanza: Optional[GobernanzaOut] = Field(default=None, description="Solo `admin`.")
     salud_ciclo: Optional[SaludCicloOut] = Field(default=None, description="Solo `admin`.")

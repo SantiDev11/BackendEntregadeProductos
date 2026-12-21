@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.alcance import Alcance
 from app.modulos.estadisticas import errors, queries
 from app.modulos.estadisticas.schemas import AlertaOut, EstadosFacturasOut, KpiOut, PuntoFechaOut
+from app.modulos.facturas.models import TIPOS_FACTURA
 
 MAX_DIAS_POR_DIA = 62  # sin ?agrupar_por=, hasta ~2 meses la serie va día por día; si el rango es mayor, mes por mes
 AGRUPACIONES = ("dia", "mes", "anio")  # valores de ?agrupar_por=
@@ -16,8 +17,8 @@ AGRUPACIONES = ("dia", "mes", "anio")  # valores de ?agrupar_por=
 # ===== FILTROS =====
 
 # Qué filtros acepta cada perfil; los demás se ignoran (el alcance siempre sale del token)
-FILTROS = {"admin": ("empresa_id", "estado"), "empresa": ("bodega_id", "bodeguero_id", "tipo_id"),
-           "bodeguero": ("tipo_id", "estado")}
+FILTROS = {"admin": ("empresa_id", "estado", "tipo_factura"), "empresa": ("bodega_id", "bodeguero_id", "tipo_id", "tipo_factura"),
+           "bodeguero": ("tipo_id", "estado", "tipo_factura")}
 
 # Valores de ?estado= en cada perfil. Para el admin es el estado de la EMPRESA; para los demás agrupa los de la factura
 TODAS = "todas"
@@ -32,6 +33,7 @@ class Filtros:
     bodeguero_id: int | None = None
     tipo_id: int | None = None
     estado: str | None = None
+    tipo_factura: str | None = None  # None: el panel es de las ventas
 
 
 def perfil_de(alcance: Alcance) -> str:
@@ -46,7 +48,7 @@ def validar(db: Session, alcance: Alcance, perfil: str, f: Filtros, fecha_inicio
     """El único validador de Estadísticas. Devuelve (filtros, inicio, fin, agrupación):
     - Las fechas pedidas (AAAA-MM-DD), o None si no llegan o llegan vacías (sin límite: todo el histórico). 422 si alguna
       no es una fecha o si `fecha_fin` es anterior a `fecha_inicio`.
-    - Solo los filtros que el perfil puede usar. 422 si el estado no es válido y 403 si una empresa pide una bodega
+    - Solo los filtros que el perfil puede usar. 422 si el estado o el tipo de factura no es válido y 403 si una empresa pide una bodega
       que no es suya.
     - Cómo se agrupa `serie_temporal` (dia, mes o anio), o None si no llega (lo decide el largo del periodo). 422 si es otra."""
     fechas = {}
@@ -66,6 +68,11 @@ def validar(db: Session, alcance: Alcance, perfil: str, f: Filtros, fecha_inicio
         if estado and estado not in ESTADOS[perfil]:
             raise errors.estado_invalido(ESTADOS[perfil])
         f = replace(f, estado=None if estado in ("", TODAS) else estado)
+    if f.tipo_factura is not None:
+        tipo = f.tipo_factura.strip().lower() or None
+        if tipo is not None and tipo not in TIPOS_FACTURA:
+            raise errors.tipo_factura_invalido()
+        f = replace(f, tipo_factura=tipo)
     if f.bodega_id is not None:
         bodega = queries.obtener_bodega(db, f.bodega_id)
         if bodega is None or not alcance.incluye(bodega):

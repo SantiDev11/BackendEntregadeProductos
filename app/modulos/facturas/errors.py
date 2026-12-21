@@ -17,6 +17,7 @@ MSG_DESTINO_IGUAL = "La bodega de destino debe ser distinta a la de origen"
 MSG_TIPOS = "Uno o más tipos no existen"
 MSG_TIPOS_BODEGA = "Uno o más tipos no pertenecen a la bodega de la factura"
 MSG_TIPOS_INACTIVOS = "Uno o más tipos están inactivos"
+MSG_FIRMA_FALTA = "es obligatoria para completar una venta"
 
 
 # ===== FUNCIONES QUE LANZAN EL ERROR (uso: raise errors.factura_no_encontrada()) =====
@@ -80,6 +81,11 @@ def fecha_vencimiento_obligatoria():
     return error_422("fecha_vencimiento", "es obligatoria cuando la forma de pago es crédito")
 
 
+def firma_obligatoria():
+    """422 al completar una venta sin la firma del cliente."""
+    return error_422("firma", MSG_FIRMA_FALTA)
+
+
 # ===== EJEMPLOS DE ERROR PARA /docs =====
 
 DOC_404 = respuesta_error("No existe la factura o el usuario no puede verla", no_existe=MSG_NO_ENCONTRADA)
@@ -90,8 +96,8 @@ DOC_403_CREAR = respuesta_error("Sin el permiso, o es el `admin`. También al gu
 DOC_403_LISTAR_DESTINOS = respuesta_error("Sin el permiso", sin_permiso=MSG_SIN_PERMISO)
 DOC_403_EDITAR = respuesta_error("Sin el permiso, es el `admin`, o la factura la creó otro usuario",
                                  sin_permiso=MSG_SIN_PERMISO, no_la_creo=MSG_SOLO_QUIEN_LA_CREO)
-DOC_403_RESPONDER = respuesta_error("Sin el permiso, es el `admin`, o no le corresponde responder el traslado",
-                                    sin_permiso=MSG_SIN_PERMISO, no_es_el_destino=MSG_SOLO_DESTINO)
+DOC_403_RESPONDER = respuesta_error("Sin el permiso, es el `admin`, o no le corresponde responder la venta o el traslado",
+                                    sin_permiso=MSG_SIN_PERMISO, no_la_creo=MSG_SOLO_QUIEN_LA_CREO, no_es_el_destino=MSG_SOLO_DESTINO)
 DOC_422_LISTAR_FACTURAS = respuesta_error(
     "Algún parámetro de la consulta no es válido",
     estado_invalido="estado: debe ser pendiente, completada o rechazada",
@@ -130,6 +136,7 @@ DOC_422_ACTUALIZAR = respuesta_error(
 DOC_422_COMPLETAR = respuesta_error(
     "El id o la firma no son válidos",
     id_invalido="factura_id: tiene un formato inválido",
+    falta=f"firma: {MSG_FIRMA_FALTA}",
     formato=f"firma: {MSG_FIRMA_FORMATO}",
     grande=f"firma: {MSG_FIRMA_GRANDE}",
 )

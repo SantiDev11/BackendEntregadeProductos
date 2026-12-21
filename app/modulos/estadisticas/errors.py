@@ -32,6 +32,11 @@ def agrupacion_invalida(opciones):
     return error_422("agrupar_por", f"debe ser {', '.join(opciones[:-1])} o {opciones[-1]}", origen="query")
 
 
+def tipo_factura_invalido():
+    """422 cuando `tipo_factura` no es venta ni traslado."""
+    return error_422("tipo_factura", "debe ser venta o traslado", origen="query")
+
+
 def bodega_de_otra_empresa():
     """403 cuando una empresa filtra por una bodega que no es suya (o que no existe: no se revela cuál de las dos)."""
     return error_403(MSG_SIN_PERMISO)
@@ -45,6 +50,7 @@ DOC_422_RESUMEN = respuesta_error(
     rango_invalido=f"fecha_fin: {MSG_RANGO_INVALIDO}",
     estado_invalido="estado: debe ser todas, pendientes, completadas o rechazadas",
     agrupacion_invalida="agrupar_por: debe ser dia, mes o anio",
+    tipo_factura_invalido="tipo_factura: debe ser venta o traslado",
     id_invalido="bodega_id: tiene un formato inválido",
 )
 DOC_403_RESUMEN = respuesta_error("Sin el permiso, o una empresa filtra por una bodega que no es suya", sin_permiso=MSG_SIN_PERMISO)

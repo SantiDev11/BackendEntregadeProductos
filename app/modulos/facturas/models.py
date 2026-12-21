@@ -68,7 +68,7 @@ class Orden(EstadoAuditoriaMixin, Base):
     # Trazabilidad del flujo
     fecha_respuesta = Column(DateTime, nullable=True)  # cuándo se completó o se rechazó
     motivo_rechazo = Column(String(255), nullable=True)  # por qué se rechazó
-    # Firma de quien recibió el traslado al completarlo: PNG en base64 (data URL). En las facturas de antes, la del cliente.
+    # Firma de quien recibió al completarla (el cliente en las ventas; la bodega en los traslados): PNG en base64 (data URL).
     # deferred: el listado no la carga; solo se lee al armar la factura completa
     firma = deferred(Column(LONGTEXT, nullable=True))
 

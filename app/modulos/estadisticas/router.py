@@ -40,6 +40,7 @@ Devuelve el dashboard de estadísticas del usuario de la sesión. `generado_para
 - `agrupar_por`: cómo se agrupa `serie_temporal`: `dia`, `mes` o `anio`. Sin él, día por día si el periodo es de hasta 62 días y
   mes por mes si es más largo. La respuesta dice en `agrupado_por` cuál se usó. Para una respuesta liviana del histórico:
   `?agrupar_por=mes`. Para los números de un solo mes: `?fecha_inicio=2026-11-01&fecha_fin=2026-11-30`.
+- `tipo_factura`: `venta` (por defecto) o `traslado`. Decide de qué facturas son **todos los números del panel**.
 - Filtros que acepta cada perfil (los demás **se ignoran**, porque el alcance sale del token):
 
 | Perfil | Filtros | Valores de `estado` |
@@ -51,10 +52,16 @@ Devuelve el dashboard de estadísticas del usuario de la sesión. `generado_para
 **Qué facturas cuenta (la misma regla de `GET /facturas`):**
 - `admin`: todas. `empresa`: las de su empresa. Bodeguero: las que creó, las que salen de sus bodegas y los traslados hacia ellas. Rol
   personalizado: todas las de su alcance.
-- Cuentan las ventas y los traslados. El dinero (`total_facturado`, `por_tipo`), solo las **ventas completadas**.
+- Los números del panel son solo de las **ventas** o, con `tipo_factura=traslado`, solo de los **traslados** (nunca se mezclan). El dinero (`total_facturado`, `por_tipo`), solo suma **ventas completadas**: con `traslado` es 0 y `por_tipo` viene vacío.
+- `estadisticas_traslados` viene **siempre**: `{total, pendientes, completados, rechazados, serie_temporal, rutas, incidencias}`, con el
+  mismo periodo y los mismos filtros. `rutas`: las 10 con más traslados. `incidencias`: los últimos 5 rechazados.
+  `resumen_traslados` son solo sus cuatro conteos.
+- Con `bodega_id` cuentan los traslados que salen de esa bodega y los que llegan a ella.
+- `alertas_detalle` e `incidencias_recientes` son del `tipo_factura` pedido; si no se envía, mezclan ventas y traslados rechazados.
+- En `sucursales` y `desglose_principal`, un traslado cuenta en su bodega de **origen**.
 
 **Siempre vienen:** `generado_para`, `periodo`, `filtros_disponibles`, `kpis`, `desglose_principal`, `estados_facturas`, `agrupado_por`,
-`serie_temporal` y `alertas_detalle`.
+`serie_temporal`, `alertas_detalle`, `resumen_traslados` y `estadisticas_traslados`.
 
 **Bloques de cada dashboard** (los de los otros perfiles llegan en `null`):
 
@@ -71,7 +78,6 @@ Devuelve el dashboard de estadísticas del usuario de la sesión. `generado_para
 - `total_facturado` (`ranking_empresas`, `ranking_bodegueros`): suma en $ (total con IVA) de las ventas completadas. Los dos
   rankings van de mayor a menor por ese valor.
 - `clientes_globales`: clientes distintos (por su documento) de las ventas hasta `fecha_fin`. No depende de los filtros.
-- En `sucursales` y `desglose_principal`, un traslado cuenta en su bodega de **origen**.
 - Todo depende del periodo y los filtros, salvo `filtros_disponibles`, la cantidad de `bodegas`, y el `bodeguero` y la `bodega`
   a cargo, que son el estado actual. `empresas_activas` y `empresas_pendientes` cuentan las registradas
   hasta `fecha_fin` (con su estado de hoy) y no dependen de los filtros.
@@ -93,10 +99,12 @@ def resumen(
     bodeguero_id: int | None = Query(None, description="Solo empresa: las facturas que creó ese usuario. A los demás se les ignora."),
     tipo_id: int | None = Query(None, description="Empresa y bodeguero: facturas con ese tipo de producto. A los demás se les ignora."),
     estado: str | None = Query(None, description="Admin: estado de la empresa. Bodeguero: estado de las facturas. A la empresa se le ignora."),
+    tipo_factura: str | None = Query(None, description="De qué facturas es el panel: `venta` (por defecto) o `traslado`."),
     agrupar_por: str | None = Query(None, description="Agrupa `serie_temporal` por `dia`, `mes` o `anio`. Sin él, según el largo del periodo."),
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(puede_ver),
 ):
     """Panel de estadísticas según el rol del usuario."""
-    filtros = Filtros(empresa_id=empresa_id, bodega_id=bodega_id, bodeguero_id=bodeguero_id, tipo_id=tipo_id, estado=estado)
+    filtros = Filtros(empresa_id=empresa_id, bodega_id=bodega_id, bodeguero_id=bodeguero_id, tipo_id=tipo_id, estado=estado,
+                      tipo_factura=tipo_factura)
     return services.resumen(db, usuario, fecha_inicio, fecha_fin, filtros, agrupar_por)

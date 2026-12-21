@@ -2,8 +2,8 @@
 # Todas reciben `condiciones`: el periodo y el filtro de dueño (qué facturas puede contar el usuario).
 from datetime import date, datetime, time
 
-from sqlalchemy import and_, case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from app.core.alcance import Alcance
 from app.modulos.bodegas.models import Bodega
@@ -66,7 +66,8 @@ def condiciones_panel(alcance: Alcance, perfil: str, f, desde: date | None, hast
     Los filtros solo reducen: nunca abren algo fuera del alcance. `f` son los Filtros ya validados."""
     condiciones = condiciones_facturas(alcance, desde, hasta)
     if f.bodega_id is not None:
-        condiciones.append(Orden.bodega_id == f.bodega_id)
+        # Un traslado es de su bodega de origen y de la de destino (en las ventas el destino es null)
+        condiciones.append(or_(Orden.bodega_id == f.bodega_id, Orden.bodega_destino_id == f.bodega_id))
     if f.bodeguero_id is not None:
         condiciones.append(Orden.bodeguero_id == f.bodeguero_id)
     if f.tipo_id is not None:
@@ -75,6 +76,11 @@ def condiciones_panel(alcance: Alcance, perfil: str, f, desde: date | None, hast
         condiciones.append(Orden.empresa_id.in_(select(Empresa.id).where(Empresa.estado == f.estado)) if perfil == "admin"
                            else Orden.estado_orden == GRUPOS[f.estado])
     return condiciones
+
+
+def solo_tipo(condiciones: list, tipo_factura: str) -> list:
+    """Las mismas condiciones, solo para las ventas o solo para los traslados."""
+    return [*condiciones, Orden.tipo_factura == tipo_factura]
 
 
 def _sumar(estado: str):
@@ -132,7 +138,7 @@ def clientes_atendidos(db: Session, hasta: date | None) -> int:
 
 def por_bodega(db: Session, alcance: Alcance, condiciones: list, bodega_id: int | None) -> list[tuple]:
     """[(id, bodega, bodeguero a cargo, facturas, completadas, rechazadas, pendientes)] de las bodegas de la empresa, aunque
-    no tengan facturas. Un traslado cuenta en su bodega de origen."""
+    no tengan facturas."""
     n = _agrupadas(Orden.bodega_id, condiciones)
     total = func.coalesce(n.c.total, 0)
     consulta = (select(Bodega.id, Bodega.nombre, Usuario.nombre, total, func.coalesce(n.c.completadas, 0),
@@ -216,6 +222,30 @@ def ultimas_rechazadas(db: Session, condiciones: list, limite: int = 5) -> list[
     """[(id, número, cliente o None si es un traslado, motivo, fecha del rechazo)], de la más reciente a la más antigua."""
     fecha = func.coalesce(Orden.fecha_respuesta, Orden.fecha_emision)
     return db.execute(select(Orden.id, Orden.numero, dato_cliente("nombre"), Orden.motivo_rechazo, fecha)
+                      .where(*condiciones, Orden.estado_orden == RECHAZADA)
+                      .order_by(fecha.desc(), Orden.id.desc()).limit(limite)).all()
+
+
+# ===== TRASLADOS =====
+
+def rutas_traslados(db: Session, condiciones: list, limite: int = 10) -> list[tuple]:
+    """[(id origen, origen, id destino, destino, total, pendientes, completados, rechazados)], de la ruta con más traslados a
+    la que menos. `condiciones`: solo los traslados."""
+    origen, destino, total = aliased(Bodega), aliased(Bodega), func.count(Orden.id)
+    return db.execute(select(origen.id, origen.nombre, destino.id, destino.nombre, total, _sumar(PENDIENTE), _sumar(COMPLETADA),
+                             _sumar(RECHAZADA)).select_from(Orden)
+                      .join(origen, Orden.bodega_id == origen.id).join(destino, Orden.bodega_destino_id == destino.id)
+                      .where(*condiciones).group_by(origen.id, origen.nombre, destino.id, destino.nombre)
+                      .order_by(total.desc(), origen.nombre, destino.nombre, origen.id, destino.id).limit(limite)).all()
+
+
+def traslados_rechazados(db: Session, condiciones: list, limite: int = 5) -> list[tuple]:
+    """[(id, número, origen, destino, motivo, fecha del rechazo)], del más reciente al más antiguo. `condiciones`: solo los
+    traslados."""
+    origen, destino = aliased(Bodega), aliased(Bodega)
+    fecha = func.coalesce(Orden.fecha_respuesta, Orden.fecha_emision)
+    return db.execute(select(Orden.id, Orden.numero, origen.nombre, destino.nombre, Orden.motivo_rechazo, fecha).select_from(Orden)
+                      .outerjoin(origen, Orden.bodega_id == origen.id).outerjoin(destino, Orden.bodega_destino_id == destino.id)
                       .where(*condiciones, Orden.estado_orden == RECHAZADA)
                       .order_by(fecha.desc(), Orden.id.desc()).limit(limite)).all()
 

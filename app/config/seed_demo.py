@@ -110,7 +110,7 @@ def datos_cliente(cliente: tuple) -> dict:
 
 
 def dejar_en(db, factura_id: int, estado: str, fecha: datetime, motivo: str | None = None) -> None:
-    """Cambia el estado de una venta recién creada (nacen completadas): así los datos tienen los 3 estados."""
+    """Cambia el estado de una venta recién creada (nacen pendientes): así los datos tienen los 3 estados."""
     db.query(Orden).filter(Orden.id == factura_id).update({
         Orden.estado_orden: estado, Orden.fecha_respuesta: None if estado == "pendiente" else fecha,
         Orden.motivo_rechazo: motivo if estado == "rechazada" else None})

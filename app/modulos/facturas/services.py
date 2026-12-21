@@ -52,18 +52,17 @@ def descargar_pdf(factura_id: int, db: Session, usuario: Usuario) -> tuple[str, 
 
 
 def crear_factura(datos: FacturaCreate, db: Session, usuario: Usuario):
-    """Crea la venta (queda completada) o el traslado (queda pendiente: lo confirma la bodega de destino), con su número, sus
-    líneas, sus totales y su CUFE."""
+    """Crea la venta (queda pendiente hasta la firma del cliente) o el traslado (queda pendiente: lo confirma la bodega de
+    destino), con su número, sus líneas, sus totales y su CUFE."""
     venta = datos.tipo_factura == "venta"  # en un traslado se ignoran el cliente y el pago; en una venta, el destino
     encontrado = validar(db, bodega_id=datos.bodega_id, bodega_destino_id=None if venta else datos.bodega_destino_id,
                          usuario=usuario, lineas=datos.detalle)
     bodega = encontrado["bodega"]
     tipos = encontrado["tipos"] | helpers.guardar_en_catalogo(db, datos.detalle, bodega, usuario)
 
-    emision = ahora()
     orden = Orden(
         tipo_factura=datos.tipo_factura,
-        fecha_emision=emision,
+        fecha_emision=ahora(),
         fecha_vencimiento=datos.fecha_vencimiento if venta else None,
         moneda=MONEDA,
         forma_pago=datos.forma_pago if venta else "contado",
@@ -75,8 +74,7 @@ def crear_factura(datos: FacturaCreate, db: Session, usuario: Usuario):
         emisor_datos=helpers.datos_emisor(bodega.empresa),  # el emisor es la empresa de la bodega
         adquiriente_datos=helpers.datos_adquiriente(datos) if venta else {},
         observaciones=datos.observaciones or None,
-        estado_orden="completada" if venta else "pendiente",
-        fecha_respuesta=emision if venta else None,
+        estado_orden="pendiente",
         detalles=helpers.armar_detalles(datos.detalle, usuario.id, tipos),
         creado_por=usuario.id,
         actualizado_por=usuario.id,
@@ -152,7 +150,7 @@ def _responder(factura_id: int, db: Session, usuario: Usuario, estado: str, moti
     """Cierra una factura pendiente: completada (venta entregada o traslado recibido, con la firma de quien recibe) o
     rechazada."""
     orden = get_factura_or_404(db, factura_id, usuario)
-    validar(orden=orden, quien_responde=usuario, estados=("pendiente",))
+    validar(orden=orden, quien_responde=usuario, estados=("pendiente",), completar=estado == "completada", firma=firma)
     orden.estado_orden = estado
     orden.motivo_rechazo = motivo
     orden.firma = firma

@@ -180,9 +180,10 @@ def descargar_pdf(
     status_code=status.HTTP_201_CREATED,
     summary="Crear una venta o un traslado",
     description="""
-Crea una **venta** a un cliente ocasional o un **traslado** entre dos bodegas. No hay que "entregarla" después:
-- La **venta** queda de una vez **`completada`**. Ya no se puede editar, eliminar ni rechazar: conviene pedir confirmación antes.
-- El **traslado** queda **`pendiente`** hasta que la bodega de destino lo complete o lo rechace.
+Crea una **venta** a un cliente ocasional o un **traslado** entre dos bodegas. Las dos quedan **`pendiente`**:
+- La **venta**, hasta que se envía la firma del cliente a `POST /facturas/{id}/completar`. Mientras tanto, quien la creó (o la
+  empresa) la puede editar o eliminar.
+- El **traslado**, hasta que la bodega de destino lo complete o lo rechace.
 
 **Permiso requerido:** `facturas_create`. El `admin` **no puede** crear facturas (403). Requiere `Authorization: Bearer <token>`.
 
@@ -233,7 +234,7 @@ def crear_factura(
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(puede_crear),
 ):
-    """Crea la venta (completada) o el traslado (pendiente), con su número, sus líneas, sus totales y su CUFE."""
+    """Crea la venta o el traslado (quedan pendientes), con su número, sus líneas, sus totales y su CUFE."""
     return services.crear_factura(datos, db, usuario)
 
 
@@ -295,14 +296,12 @@ def actualizar_factura(
     description="""
 Pasa la factura de **`pendiente`** a **`completada`** (estado final) y guarda `fecha_respuesta` y la firma de quien recibe.
 
-Solo hace falta en los traslados: las ventas nacen completadas.
-
-- **Venta** (solo las que quedaron pendientes de antes): la completa quien la creó (o la empresa).
+- **Venta:** la completa quien la creó (o la empresa), con la firma del cliente.
 - **Traslado:** lo completa el **bodeguero de la bodega de destino** (o la empresa) cuando los recibe. El bodeguero que lo envió
   recibe 403.
 
-**Cuerpo (opcional):** `{"firma": "data:image/png;base64,..."}`: imagen PNG de la firma de quien recibe, máximo 500 KB. Se puede
-omitir el cuerpo. Queda en `trazabilidad.firma` de `GET /facturas/{id}` para todos los que pueden ver la factura (también quien
+**Cuerpo:** `{"firma": "data:image/png;base64,..."}`: imagen PNG de la firma de quien recibe, máximo 500 KB. **Obligatoria en las
+ventas** (422 si falta); en los traslados es opcional y se puede omitir el cuerpo. Queda en `trazabilidad.firma` de `GET /facturas/{id}` para todos los que pueden ver la factura (también quien
 creó el traslado).
 
 **Permiso requerido:** `facturas_rechazar` (el mismo de rechazar). El `admin` **no puede** (403). Requiere `Authorization: Bearer <token>`.
@@ -331,7 +330,7 @@ def completar_factura(
 Pasa la factura de **`pendiente`** a **`rechazada`** (estado final) y guarda el motivo y `fecha_respuesta`. Para corregirla se
 crea una factura nueva.
 
-- **Venta** (solo las que quedaron pendientes de antes): la rechaza quien la creó (o la empresa).
+- **Venta:** la rechaza quien la creó (o la empresa).
 - **Traslado:** lo rechaza el **bodeguero de la bodega de destino** (o la empresa). El bodeguero que lo envió recibe 403; si se
   equivocó, lo puede editar o eliminar.
 

@@ -300,13 +300,14 @@ def cargar_factura(db: Session, factura_id: int) -> dict:
 def validar(db: Session | None = None, *, orden: Orden | None = None, estados: tuple[str, ...] = (),
             quien_edita: Usuario | None = None, quien_responde: Usuario | None = None, bodega_id: int | None = None,
             bodega_destino_id: int | None = None, usuario: Usuario | None = None, lineas=None,
-            ya_estaban: set[int] = frozenset()) -> dict:
+            ya_estaban: set[int] = frozenset(), completar: bool = False, firma: str | None = None) -> dict:
     """El único validador de Facturas: revisa solo lo que se le envía y, si algo no se cumple, lanza el error.
     Devuelve lo que encontró: {"bodega": ..., "tipos": {id: tipo}} (solo lo que se revisó).
     - orden + quien_edita: solo quien creó la factura, o quien ve toda la empresa, puede editarla o eliminarla (403).
     - orden + quien_responde: solo quien creó la venta, o quien recibe el traslado (el bodeguero de la bodega de destino),
       puede completarla o rechazarla; también quien ve toda la empresa (403).
     - orden + estados: 400 si la factura no está en alguno de esos estados.
+    - orden + completar: una venta exige la firma del cliente (422); en un traslado es opcional.
     - bodega_id (con usuario): la bodega debe existir, estar activa, ser de la empresa del usuario y, si factura un
       bodeguero, ser suya (400).
     - bodega_destino_id: la bodega que recibe el traslado debe existir, estar activa, ser de la misma empresa que la de
@@ -327,6 +328,8 @@ def validar(db: Session | None = None, *, orden: Orden | None = None, estados: t
                 raise errors.solo_quien_la_creo()
         if estados and orden.estado_orden not in estados:
             raise errors.estado_invalido()
+        if completar and orden.tipo_factura == "venta" and not firma:
+            raise errors.firma_obligatoria()
 
     if bodega_id is not None:
         bodega = queries.obtener_bodega(db, bodega_id)

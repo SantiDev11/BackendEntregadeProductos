@@ -147,9 +147,9 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 
 1. El bodeguero inicia sesión (`POST /login`) y crea su bodega (`POST /bodegas`).
 2. Crea los tipos de su catálogo (`POST /tipos`).
-3. Crea la factura (`POST /facturas`): una venta, con los datos del cliente, que queda `completada`, o un traslado a otra bodega, que queda `pendiente`.
-4. El bodeguero de la bodega de destino completa el traslado (`POST /facturas/{id}/completar`) o lo rechaza
-   (`POST /facturas/{id}/rechazar`).
+3. Crea la factura (`POST /facturas`): una venta, con los datos del cliente, o un traslado a otra bodega. Queda `pendiente`.
+4. Se completa con `POST /facturas/{id}/completar` o se rechaza con `POST /facturas/{id}/rechazar`: la venta, quien la creó, con la
+   firma del cliente; el traslado, el bodeguero de la bodega de destino.
 5. Puede descargar el PDF en cualquier momento (`GET /facturas/{id}/pdf`).
 
 ## Reglas principales
@@ -200,10 +200,10 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
   - El admin ve todas; la empresa y los roles personalizados, todas las de su alcance.
   - El bodeguero ve las que creó y los traslados hacia las bodegas que tiene a cargo.
   - Si la factura no es del usuario, la respuesta es **404**.
-- **Estados:** las ventas nacen `completada`; los traslados, `pendiente` → `completada` o `rechazada`. Solo se edita o elimina en `pendiente`.
+- **Estados:** ventas y traslados nacen en `pendiente` → `completada` o `rechazada`. Solo se edita o elimina en `pendiente`.
 - **Tipos de factura** (`tipo_factura`):
   - `venta`: lleva los datos del cliente ocasional (`cliente_nombre` y `cliente_documento` obligatorios; `cliente_telefono` y
-    `cliente_correo` opcionales). Queda completada al crearla: no hay paso de entregar.
+    `cliente_correo` opcionales). La completa quien la creó, o la empresa, con la firma del cliente (obligatoria).
   - `traslado`: lleva `bodega_destino_id`, de la misma empresa y distinta a la de origen. No lleva cliente ni pago. Lo completa o
     rechaza el bodeguero de la bodega de destino, o la empresa, con el permiso `facturas_rechazar`.
 - **Productos:** cada línea lleva `tipo_id` (del catálogo) o `producto_nombre` (libre). Con `guardar_en_catalogo: true`, el producto
@@ -222,10 +222,11 @@ Los listados son paginados: `?page=1&limit=10` (máximo 100) y responden `{"data
 ### Estadísticas
 - Un solo endpoint, `GET /estadisticas/resumen`, con el permiso `estadisticas_view`.
 - `generado_para` dice qué dashboard pintar: `admin`, `empresa` o `bodeguero` (los roles personalizados reciben `bodeguero`).
-- Siempre trae `periodo`, `filtros_disponibles`, `kpis`, `desglose_principal`, `estados_facturas`, `serie_temporal` y `alertas_detalle`, más los bloques
+- Siempre trae `periodo`, `filtros_disponibles`, `kpis`, `desglose_principal`, `estados_facturas`, `serie_temporal`, `alertas_detalle`, `resumen_traslados` y `estadisticas_traslados`, más los bloques
   del dashboard de su perfil (los de los otros perfiles llegan en `null`). Sin fechas, todo el histórico.
 - `agrupar_por=dia|mes|anio` agrupa `serie_temporal`; sin él, por día hasta 62 días y por mes si el periodo es más largo.
-- El dinero (`total_facturado`, `por_tipo`) solo suma las ventas completadas; los traslados cuentan como facturas, no como ventas.
+- El dinero (`total_facturado`, `por_tipo`) solo suma las ventas completadas. `tipo_factura=venta|traslado` decide de qué
+  facturas es el panel (por defecto, ventas). `estadisticas_traslados` trae siempre lo de los traslados (conteos, serie, rutas e incidencias).
 - Cuenta las facturas con la misma regla de dueño de `GET /facturas`. Los filtros que no son del rol se ignoran: el alcance sale del token.
 
 ### Mi perfil (`/me`)

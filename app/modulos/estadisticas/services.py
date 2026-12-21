@@ -9,9 +9,10 @@ from app.modulos.estadisticas import queries
 from app.modulos.estadisticas.helpers import (Filtros, agrupacion_de, alertas, efectividad, estados_facturas, kpi, numero, pct, perfil_de,
                                               periodo, porcentaje, serie_temporal, validar)
 from app.modulos.estadisticas.schemas import (BodegueroRankingOut, ColaOperativaOut, DesgloseOut, EmpresaRankingOut,
-                                              FiltrosDisponiblesOut, GobernanzaOut, IncidenciaOut, KpiOut, MetaTurnoOut,
-                                              MotivoRechazoOut, OpcionOut, PeriodoOut, ResumenOut, SaludCicloOut, SucursalOut,
-                                              TipoParticipacionOut)
+                                              EstadisticasTrasladosOut, FiltrosDisponiblesOut, GobernanzaOut, IncidenciaOut,
+                                              IncidenciaTrasladoOut, KpiOut, MetaTurnoOut, MotivoRechazoOut, OpcionOut, PeriodoOut,
+                                              ResumenOut, ResumenTrasladosOut, RutaTrasladoOut, SaludCicloOut,
+                                              SucursalOut, TipoParticipacionOut)
 from app.modulos.usuarios.models import Usuario
 
 ALERTA_RECHAZO = 10  # % de rechazo a partir del cual (sin incluirlo) se alerta a la empresa
@@ -25,17 +26,23 @@ def resumen(db: Session, usuario: Usuario, fecha_inicio: str | None, fecha_fin: 
             agrupar_por: str | None = None) -> ResumenOut:
     """Panel según el rol, con la misma regla de dueño de GET /facturas (así los números cuadran con su listado):
     admin todas (o las de una empresa), empresa las suyas, bodeguero las que creó, las de sus bodegas y los traslados que recibe, y los roles
-    personalizados todas las de su alcance. Sin fechas, todo el histórico; con fechas, el rango aplica a todos los bloques."""
+    personalizados todas las de su alcance. Sin fechas, todo el histórico; con fechas, el rango aplica a todos los bloques.
+    El panel es de las ventas o, con tipo_factura=traslado, de los traslados. estadisticas_traslados viene siempre."""
     alcance = alcance_de(usuario, pedidos.empresa_id)  # empresa_id solo cuenta aquí si ve todas las empresas
     perfil = perfil_de(alcance)
     filtros, desde, hasta, agrupacion = validar(db, alcance, perfil, pedidos, fecha_inicio, fecha_fin, agrupar_por)
     condiciones = queries.condiciones_panel(alcance, perfil, filtros, desde, hasta)
-    kpis, desglose, opciones, dashboard = PANELES[perfil](db, alcance, condiciones, filtros, hasta)
-    # Lo que no se pidió sale de las facturas: desde la primera, hasta hoy
+    del_panel = queries.solo_tipo(condiciones, filtros.tipo_factura or "venta")
+    traslados = queries.solo_tipo(condiciones, "traslado")
+    # Avisos, no métricas: si no se pidió un tipo, salen los rechazos de ventas y de traslados
+    ultimas = queries.ultimas_rechazadas(db, del_panel if filtros.tipo_factura else condiciones) if perfil in ("empresa", "bodeguero") else []
+    kpis, desglose, opciones, dashboard = PANELES[perfil](db, alcance, del_panel, filtros, hasta, ultimas)
+    # Lo que no se pidió sale de las facturas (de los dos tipos, porque sus series comparten fechas): desde la primera, hasta hoy
     primera, ultima = queries.rango_emision(db, condiciones) if desde is None or hasta is None else (None, None)
     inicio, fin = periodo(desde, hasta, primera, ultima)
     agrupacion = agrupacion or agrupacion_de(inicio, fin)
-    por_dia = queries.por_dia(db, condiciones)
+    por_dia = queries.por_dia(db, del_panel)
+    de_traslados = _estadisticas_traslados(db, traslados, inicio, fin, agrupacion)
 
     return ResumenOut(
         generado_para=perfil,
@@ -46,12 +53,15 @@ def resumen(db: Session, usuario: Usuario, fecha_inicio: str | None, fecha_fin: 
         estados_facturas=estados_facturas(por_dia),
         agrupado_por=agrupacion,
         serie_temporal=serie_temporal(por_dia, inicio, fin, agrupacion),
-        alertas_detalle=alertas(queries.ultimas_rechazadas(db, condiciones)) if perfil in ("empresa", "bodeguero") else [],
+        alertas_detalle=alertas(ultimas),
+        resumen_traslados=ResumenTrasladosOut(**de_traslados.model_dump(include=set(ResumenTrasladosOut.model_fields))),
+        estadisticas_traslados=de_traslados,
         **dashboard,
     )
 
 
 # ===== UN PANEL POR PERFIL: (kpis, desglose_principal, filtros_disponibles, bloques de su dashboard) =====
+# `condiciones`: solo las facturas del tipo del panel. `ultimas`: las últimas rechazadas.
 
 Panel = tuple[list[KpiOut], DesgloseOut, FiltrosDisponiblesOut, dict]
 
@@ -66,7 +76,21 @@ def _conteo(db: Session, condiciones: list) -> tuple[int, int, int, int]:
     return sum(estados.values()), *(estados.get(e, 0) for e in (queries.PENDIENTE, queries.COMPLETADA, queries.RECHAZADA))
 
 
-def _panel_admin(db: Session, alcance: Alcance, condiciones: list, f: Filtros, hasta: date | None) -> Panel:
+def _estadisticas_traslados(db: Session, condiciones: list, inicio: date, fin: date, agrupacion: str) -> EstadisticasTrasladosOut:
+    """Todo lo de los traslados. `condiciones`: solo los traslados."""
+    total, pendientes, completados, rechazados = _conteo(db, condiciones)
+    return EstadisticasTrasladosOut(
+        total=total, pendientes=pendientes, completados=completados, rechazados=rechazados,
+        serie_temporal=serie_temporal(queries.por_dia(db, condiciones), inicio, fin, agrupacion),
+        rutas=[RutaTrasladoOut(bodega_origen_id=oi, bodega_origen=o, bodega_destino_id=di, bodega_destino=d, total=n,
+                               pendientes=int(p), completados=int(c), rechazados=int(r))
+               for oi, o, di, d, n, p, c, r in queries.rutas_traslados(db, condiciones)],
+        incidencias=[IncidenciaTrasladoOut(factura_id=i, numero_factura=n, bodega_origen=o, bodega_destino=d, motivo_rechazo=motivo,
+                                           fecha=fecha.date())
+                     for i, n, o, d, motivo, fecha in queries.traslados_rechazados(db, condiciones)])
+
+
+def _panel_admin(db: Session, alcance: Alcance, condiciones: list, f: Filtros, hasta: date | None, ultimas: list) -> Panel:
     total, en_transito, completadas, rechazadas = _conteo(db, condiciones)
     # Los totales de la plataforma no dependen de los filtros: son los registrados hasta el fin del periodo
     empresas = queries.empresas_por_estado(db, hasta)
@@ -122,7 +146,7 @@ def _por_tipo(db: Session, condiciones: list) -> list[TipoParticipacionOut]:
             for nombre, c, m in principales]
 
 
-def _panel_empresa(db: Session, alcance: Alcance, condiciones: list, f: Filtros, hasta: date | None) -> Panel:
+def _panel_empresa(db: Session, alcance: Alcance, condiciones: list, f: Filtros, hasta: date | None, ultimas: list) -> Panel:
     total, pendientes, completadas, rechazadas = _conteo(db, condiciones)
     tasa_rechazo = porcentaje(rechazadas, total)
     bodegas = queries.por_bodega(db, alcance, condiciones, f.bodega_id)
@@ -153,7 +177,7 @@ def _panel_empresa(db: Session, alcance: Alcance, condiciones: list, f: Filtros,
     return kpis, desglose, opciones, dashboard
 
 
-def _panel_bodeguero(db: Session, alcance: Alcance, condiciones: list, f: Filtros, hasta: date | None) -> Panel:
+def _panel_bodeguero(db: Session, alcance: Alcance, condiciones: list, f: Filtros, hasta: date | None, ultimas: list) -> Panel:
     total, pendientes, completadas, rechazadas = _conteo(db, condiciones)
     kpis = [
         kpi("total_facturas", "Facturas del periodo", total),
@@ -171,7 +195,7 @@ def _panel_bodeguero(db: Session, alcance: Alcance, condiciones: list, f: Filtro
         "cola_operativa": ColaOperativaOut(pendientes=pendientes, rechazadas=rechazadas),
         "incidencias_recientes": [IncidenciaOut(factura_id=i, numero_factura=n, cliente=cliente, motivo_rechazo=motivo,
                                                 fecha=fecha.date())
-                                  for i, n, cliente, motivo, fecha in queries.ultimas_rechazadas(db, condiciones)],
+                                  for i, n, cliente, motivo, fecha in ultimas],
         "por_tipo": _por_tipo(db, condiciones),
     }
     return kpis, desglose, opciones, dashboard
