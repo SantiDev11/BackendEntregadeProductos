@@ -17,7 +17,7 @@ from app.modulos.facturas import router as facturas
 from app.modulos.estadisticas import router as estadisticas
 from app.core.errors import validation_exception_handler
 from app.core.docs import configurar_docs
-
+from app.modulos.festivos import router as festivos
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -93,7 +93,7 @@ app.include_router(roles.router)
 app.include_router(usuarios.router)
 app.include_router(facturas.router)
 app.include_router(estadisticas.router)
-
+app.include_router(festivos.router)
 # Errores de validación (422) como {"detail": "texto"}
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 
